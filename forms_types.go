@@ -63,8 +63,8 @@ type Form struct {
 	// Type is the form type (e.g. "marketing_form"), when set.
 	Type *string `json:"type"`
 
-	// SubscriptionListID is the marketing subscription list linked to the
-	// form, when set.
+	// SubscriptionListID is the legacy Paubox Marketing subscription list
+	// linked to the form, when set.
 	SubscriptionListID *string `json:"subscription_list_id"`
 
 	// Deleted reports whether the form has been soft-deleted.
@@ -165,7 +165,10 @@ type CreateFormRequest struct {
 	// confirmation checkbox.
 	SignatureConfirmationLabel string `json:"signature_confirmation_label,omitempty"`
 
-	// SubscriptionListID links the form to a marketing subscription list.
+	// SubscriptionListID links the form to a legacy Paubox Marketing
+	// subscription list. The Forms service still honours it for forms already
+	// linked that way; link new forms to a Marketing segment with
+	// POST https://api.paubox.com/v1/email/segments/{segment_id}/forms instead.
 	SubscriptionListID string `json:"subscription_list_id,omitempty"`
 
 	// Type is the form type (e.g. "marketing_form").
@@ -208,7 +211,8 @@ type UpdateFormRequest struct {
 	// Active toggles whether the form accepts submissions.
 	Active *bool `json:"active,omitempty"`
 
-	// SubscriptionListID replaces the linked subscription list.
+	// SubscriptionListID replaces the linked legacy Paubox Marketing
+	// subscription list.
 	SubscriptionListID *string `json:"subscription_list_id,omitempty"`
 }
 

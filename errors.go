@@ -25,7 +25,10 @@ type PauboxError struct { //nolint:revive // intentional: "PauboxError" is unamb
 	StatusCode int
 
 	// Code is the application-level error code. Preserved as a string because
-	// the Paubox API uses integer codes in some responses.
+	// the Paubox API uses integer codes in some responses. Endpoints that
+	// answer with {"statusCode","name","message"} (contacts, segments,
+	// broadcasts, templates, suppressions and the rest of that family) put
+	// the error's name here, e.g. "not_found" or "validation_error".
 	Code string
 
 	// Title is the short error summary from the API response.
@@ -87,6 +90,12 @@ type wireError struct {
 	Details string `json:"details"`
 }
 
+type namedWireError struct {
+	StatusCode int    `json:"statusCode"`
+	Name       string `json:"name"`
+	Message    string `json:"message"`
+}
+
 // parseAPIError converts a non-2xx HTTP response into a *[PauboxError].
 // The raw body is attached for debugging but is never logged by the SDK.
 func parseAPIError(statusCode int, requestID string, raw []byte) *PauboxError {
@@ -102,6 +111,16 @@ func parseAPIError(statusCode int, requestID string, raw []byte) *PauboxError {
 		e.Code = fmt.Sprintf("%d", first.Code)
 		e.Title = first.Title
 		e.Details = first.Details
+		return e
+	}
+
+	var named namedWireError
+	if jsonErr := json.Unmarshal(raw, &named); jsonErr == nil && named.Name != "" {
+		e.Code = named.Name
+		e.Title = named.Message
+		if e.Title == "" {
+			e.Title = http.StatusText(statusCode)
+		}
 		return e
 	}
 

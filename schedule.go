@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -43,8 +42,9 @@ func (c *Client) ScheduleMessage(ctx context.Context, req *ScheduleMessageReques
 //
 // API: GET /schedule/{sourceTrackingId}
 func (c *Client) GetScheduledMessage(ctx context.Context, sourceTrackingID string) (*ScheduledMessageStatus, error) {
-	if strings.TrimSpace(sourceTrackingID) == "" {
-		return nil, fmt.Errorf("paubox: GetScheduledMessage: sourceTrackingID must not be empty")
+	sourceTrackingID, err := pathSegment("GetScheduledMessage", "sourceTrackingID", sourceTrackingID)
+	if err != nil {
+		return nil, err
 	}
 
 	var status ScheduledMessageStatus
@@ -58,8 +58,9 @@ func (c *Client) GetScheduledMessage(ctx context.Context, sourceTrackingID strin
 //
 // API: PATCH /schedule/{sourceTrackingId}
 func (c *Client) RescheduleMessage(ctx context.Context, sourceTrackingID string, scheduledAt time.Time) (*RescheduleResponse, error) {
-	if strings.TrimSpace(sourceTrackingID) == "" {
-		return nil, fmt.Errorf("paubox: RescheduleMessage: sourceTrackingID must not be empty")
+	sourceTrackingID, err := pathSegment("RescheduleMessage", "sourceTrackingID", sourceTrackingID)
+	if err != nil {
+		return nil, err
 	}
 	if scheduledAt.IsZero() {
 		return nil, fmt.Errorf("paubox: RescheduleMessage: scheduledAt must not be zero")
@@ -80,8 +81,9 @@ func (c *Client) RescheduleMessage(ctx context.Context, sourceTrackingID string,
 //
 // API: POST /schedule/{sourceTrackingId}/cancel
 func (c *Client) CancelScheduledMessage(ctx context.Context, sourceTrackingID string) (*CancelScheduledResponse, error) {
-	if strings.TrimSpace(sourceTrackingID) == "" {
-		return nil, fmt.Errorf("paubox: CancelScheduledMessage: sourceTrackingID must not be empty")
+	sourceTrackingID, err := pathSegment("CancelScheduledMessage", "sourceTrackingID", sourceTrackingID)
+	if err != nil {
+		return nil, err
 	}
 
 	var resp CancelScheduledResponse

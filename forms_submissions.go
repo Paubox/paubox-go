@@ -50,12 +50,12 @@ func (c *FormsClient) ListFormSubmissions(ctx context.Context, formID string, pa
 	if err := c.requireKey("ListFormSubmissions"); err != nil {
 		return nil, err
 	}
-	formID = strings.TrimSpace(formID)
-	if formID == "" {
-		return nil, fmt.Errorf("paubox: ListFormSubmissions: form id must not be empty")
+	formID, err := pathSegment("ListFormSubmissions", "form id", strings.TrimSpace(formID))
+	if err != nil {
+		return nil, err
 	}
 
-	path := "/api/forms/" + url.PathEscape(formID) + "/submissions"
+	path := "/api/forms/" + formID + "/submissions"
 	if q := params.encode(); q != "" {
 		path += "?" + q
 	}
@@ -77,12 +77,12 @@ func (c *FormsClient) ExportFormSubmissionsCSV(ctx context.Context, formID strin
 	if err := c.requireKey("ExportFormSubmissionsCSV"); err != nil {
 		return nil, err
 	}
-	formID = strings.TrimSpace(formID)
-	if formID == "" {
-		return nil, fmt.Errorf("paubox: ExportFormSubmissionsCSV: form id must not be empty")
+	formID, err := pathSegment("ExportFormSubmissionsCSV", "form id", strings.TrimSpace(formID))
+	if err != nil {
+		return nil, err
 	}
 
-	return c.exportRaw(ctx, "/api/forms/"+url.PathEscape(formID)+"/submissions/submission-csv")
+	return c.exportRaw(ctx, "/api/forms/"+formID+"/submissions/submission-csv")
 }
 
 // ExportFormSubmissionCSV exports a single submission as CSV and returns the
@@ -95,16 +95,16 @@ func (c *FormsClient) ExportFormSubmissionCSV(ctx context.Context, formID, submi
 	if err := c.requireKey("ExportFormSubmissionCSV"); err != nil {
 		return nil, err
 	}
-	formID = strings.TrimSpace(formID)
-	if formID == "" {
-		return nil, fmt.Errorf("paubox: ExportFormSubmissionCSV: form id must not be empty")
+	formID, err := pathSegment("ExportFormSubmissionCSV", "form id", strings.TrimSpace(formID))
+	if err != nil {
+		return nil, err
 	}
-	submissionID = strings.TrimSpace(submissionID)
-	if submissionID == "" {
-		return nil, fmt.Errorf("paubox: ExportFormSubmissionCSV: submission id must not be empty")
+	submissionID, err = pathSegment("ExportFormSubmissionCSV", "submission id", strings.TrimSpace(submissionID))
+	if err != nil {
+		return nil, err
 	}
 
-	return c.exportRaw(ctx, "/api/forms/"+url.PathEscape(formID)+"/submissions/submission-csv/"+url.PathEscape(submissionID))
+	return c.exportRaw(ctx, "/api/forms/"+formID+"/submissions/submission-csv/"+submissionID)
 }
 
 // ExportFormSubmissionPDF exports a single submission as PDF and returns the
@@ -117,16 +117,16 @@ func (c *FormsClient) ExportFormSubmissionPDF(ctx context.Context, formID, submi
 	if err := c.requireKey("ExportFormSubmissionPDF"); err != nil {
 		return nil, err
 	}
-	formID = strings.TrimSpace(formID)
-	if formID == "" {
-		return nil, fmt.Errorf("paubox: ExportFormSubmissionPDF: form id must not be empty")
+	formID, err := pathSegment("ExportFormSubmissionPDF", "form id", strings.TrimSpace(formID))
+	if err != nil {
+		return nil, err
 	}
-	submissionID = strings.TrimSpace(submissionID)
-	if submissionID == "" {
-		return nil, fmt.Errorf("paubox: ExportFormSubmissionPDF: submission id must not be empty")
+	submissionID, err = pathSegment("ExportFormSubmissionPDF", "submission id", strings.TrimSpace(submissionID))
+	if err != nil {
+		return nil, err
 	}
 
-	return c.exportRaw(ctx, "/api/forms/"+url.PathEscape(formID)+"/submissions/"+url.PathEscape(submissionID)+"/submission-pdf")
+	return c.exportRaw(ctx, "/api/forms/"+formID+"/submissions/"+submissionID+"/submission-pdf")
 }
 
 // exportRaw GETs the given path and returns the raw response body bytes.

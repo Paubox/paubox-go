@@ -317,6 +317,365 @@ Returns a `*SendMessageResponse` (same as `SendMessage`).
 
 ---
 
+## Contacts, segments, broadcasts and automations
+
+Contacts, contact properties, imports, segments, topics, events, broadcasts, automations, exports, the audit log, settings, versioned templates, template folders and suppressions are all part of the Paubox Email API. They live under the same `https://api.paubox.com/v1/email` base URL and are methods on the same `*Client`, so they use the API key you pass to `New` and the same `Authorization: Token token=<key>` header. A key with the `email_api` or `marketing` scope works.
+
+Conventions shared by every method in this section:
+
+- IDs are UUID strings. Contacts can also be addressed by email, event definitions by name, templates by alias, and suppressions by email. An id that is empty, `.` or `..` is rejected locally with a `paubox: Method:` error before any request; everything else is percent-escaped as one path segment (a space becomes `%20`).
+- Creates and updates of contacts, contact properties, segments, topics, events, broadcasts and automations return `*ObjectRef` (`Object`, `ID`); `CreateContact` and `CreateSegment` add a field or two. Templates, template folders, suppressions, contact imports and exports return the whole object instead (`*EmailTemplate`, `*TemplateFolder`, `*Suppression`, `*ContactImport`, `*Export`), and `UpdateSettings` returns `*Settings`. Deletes return `*DeletedObject` (`Object`, `ID`, `Deleted`). Status changes return the new status.
+- Update requests send only the fields you set. Fields the API lets you clear are `Nullable[T]`: leave one as its zero value to keep the current value, set it with `paubox.Value(v)`, or send `null` with `paubox.Null[T]()`. Fields that can't be null stay plain pointers set with `paubox.Ptr`.
+- Lists return `*List[T]` (`Object`, `HasMore`, `Data []T`), newest first. Every list method takes paging through `ListParams` (`Limit *int` 1-100, `After`, `Before`). Methods with extra filters take a params struct that embeds `ListParams`. Pass `nil` for the defaults.
+- Request bodies are JSON in snake_case, and timestamps decode to `time.Time` (`*time.Time` when nullable).
+- Errors decode to `*PauboxError`. Most arrive as `{"statusCode","name","message"}`, with `Code` set to the name (for example `"not_found"`, `"conflict"`, `"validation_error"` or `"invalid_api_key"`) and `Title` set to the message. Authentication failures on `/templates`, `/template-folders` and `/suppressions` (a bad key or an inactive account) instead arrive as a 401 `{"errors":[{"code","title","details"}]}`, with `Code` set to the numeric code, `Title` to the title (`"Invalid Access Token"`) and `Details` to the details. See [Errors](#errors).
+
+```go
+page := &paubox.ListParams{Limit: paubox.Ptr(100)}
+for {
+    list, err := client.ListTopics(ctx, page)
+    if err != nil {
+        return err
+    }
+    for _, t := range list.Data {
+        fmt.Println(t.ID, t.Name)
+    }
+    if !list.HasMore || len(list.Data) == 0 {
+        break
+    }
+    page.After = list.Data[len(list.Data)-1].ID
+}
+```
+
+### Contacts
+
+| Method | Route |
+|---|---|
+| `ListContacts(ctx, *ListContactsParams) (*List[ContactSummary], error)` | `GET /contacts` (filters: `SegmentID`, `Search`, `Deleted`, `Status`) |
+| `CreateContact(ctx, *CreateContactRequest) (*CreateContactResponse, error)` | `POST /contacts` |
+| `GetContact(ctx, contact string) (*Contact, error)` | `GET /contacts/{contact}` |
+| `UpdateContact(ctx, contact string, *UpdateContactRequest) (*ObjectRef, error)` | `PATCH /contacts/{contact}` |
+| `DeleteContact(ctx, contact string) (*DeleteContactResponse, error)` | `DELETE /contacts/{contact}` (soft delete, restorable for 30 days) |
+| `RestoreContact(ctx, contact string) (*ObjectRef, error)` | `POST /contacts/{contact}/restore` |
+| `ListContactSegments(ctx, contact string, *ListParams) (*List[ContactSegment], error)` | `GET /contacts/{contact}/segments` |
+| `AddContactToSegment(ctx, contact, segmentID string) (*ObjectRef, error)` | `POST /contacts/{contact}/segments/{segment_id}` |
+| `RemoveContactFromSegment(ctx, contact, segmentID string) (*DeletedObject, error)` | `DELETE /contacts/{contact}/segments/{segment_id}` |
+| `ListContactTopics(ctx, contact string, *ListParams) (*List[ContactTopic], error)` | `GET /contacts/{contact}/topics` |
+| `UpdateContactTopics(ctx, contact string, *UpdateContactTopicsRequest) (*ObjectRef, error)` | `PATCH /contacts/{contact}/topics` |
+| `ListContactActivity(ctx, contact string, *ListContactActivityParams) (*List[ContactActivity], error)` | `GET /contacts/{contact}/activity` |
+| `GetContactEngagement(ctx, contact string) (*ContactEngagement, error)` | `GET /contacts/{contact}/engagement` |
+| `ListContactConsentHistory(ctx, contact string, *ListParams) (*List[ConsentRecord], error)` | `GET /contacts/{contact}/consent-history` |
+
+`contact` is the contact's ID or email address. `UpdateContactRequest.Properties` merges: a key set to `nil` clears that property, and keys you leave out keep their value.
+
+```go
+created, err := client.CreateContact(ctx, &paubox.CreateContactRequest{
+    Email:      "jane@example.com",
+    FirstName:  paubox.Ptr("Jane"),
+    Properties: map[string]any{"plan": "pro"},
+    Topics:     []paubox.TopicSubscription{{ID: topicID, Subscription: "opt_in"}},
+})
+
+contact, err := client.GetContact(ctx, "jane@example.com")
+fmt.Println(contact.ID, contact.Properties["plan"].Value)
+
+_, err = client.UpdateContact(ctx, contact.ID, &paubox.UpdateContactRequest{
+    LastName:   paubox.Null[string](),
+    Properties: map[string]any{"plan": nil},
+})
+```
+
+### Contact properties
+
+| Method | Route |
+|---|---|
+| `ListContactProperties(ctx, *ListParams) (*List[ContactProperty], error)` | `GET /contact-properties` |
+| `CreateContactProperty(ctx, *CreateContactPropertyRequest) (*ObjectRef, error)` | `POST /contact-properties` |
+| `GetContactProperty(ctx, id string) (*ContactProperty, error)` | `GET /contact-properties/{id}` |
+| `UpdateContactProperty(ctx, id string, *UpdateContactPropertyRequest) (*ObjectRef, error)` | `PATCH /contact-properties/{id}` |
+| `DeleteContactProperty(ctx, id string) (*DeletedObject, error)` | `DELETE /contact-properties/{id}` |
+
+```go
+_, err := client.CreateContactProperty(ctx, &paubox.CreateContactPropertyRequest{
+    Key: "plan", Type: "string", Label: paubox.Ptr("Plan"), FallbackValue: "free",
+})
+```
+
+### Contact imports
+
+| Method | Route |
+|---|---|
+| `ListContactImports(ctx, *ListContactImportsParams) (*List[ContactImport], error)` | `GET /contacts/imports` (filter: `Status`) |
+| `CreateContactImport(ctx, *CreateContactImportRequest) (*ContactImport, error)` | `POST /contacts/imports` |
+| `GetContactImport(ctx, id string) (*ContactImport, error)` | `GET /contacts/imports/{id}` |
+| `PreviewContactImport(ctx, id string) (*ContactImportPreview, error)` | `GET /contacts/imports/{id}/preview` |
+| `StartContactImport(ctx, id string, *StartContactImportRequest) (*ContactImport, error)` | `POST /contacts/imports/{id}/start` |
+
+Create the import with the file's exact size, then `PUT` the file to `Upload.URL` with `Upload.Headers`. Next, preview it, start it with a column map, and poll `GetContactImport` until `Status` is `completed`, `failed` or `stopped`. The SDK uses the JSON upload flow; it does not send the single-call `multipart/form-data` variant.
+
+```go
+imp, err := client.CreateContactImport(ctx, &paubox.CreateContactImportRequest{
+    FileName: "contacts.csv", ContentType: "text/csv", SizeBytes: size,
+})
+// PUT the file to imp.Upload.URL with imp.Upload.Headers using your HTTP client.
+preview, err := client.PreviewContactImport(ctx, imp.ID)
+imp, err = client.StartContactImport(ctx, imp.ID, &paubox.StartContactImportRequest{
+    ColumnMap:  preview.SuggestedColumnMap,
+    OnConflict: "upsert",
+})
+```
+
+### Segments
+
+| Method | Route |
+|---|---|
+| `ListSegments(ctx, *ListSegmentsParams) (*List[Segment], error)` | `GET /segments` (filter: `Type`) |
+| `CreateSegment(ctx, *CreateSegmentRequest) (*CreateSegmentResponse, error)` | `POST /segments` |
+| `PreviewSegment(ctx, *PreviewSegmentRequest) (*SegmentPreview, error)` | `POST /segments/preview` |
+| `GetSegmentMetrics(ctx, *SegmentMetricsParams) (*SegmentMetrics, error)` | `GET /segments/metrics` |
+| `GetSegment(ctx, id string) (*Segment, error)` | `GET /segments/{id}` |
+| `UpdateSegment(ctx, id string, *UpdateSegmentRequest) (*ObjectRef, error)` | `PATCH /segments/{id}` |
+| `DeleteSegment(ctx, id string) (*DeletedObject, error)` | `DELETE /segments/{id}` |
+| `ListSegmentContacts(ctx, id string, *ListParams) (*List[ContactSummary], error)` | `GET /segments/{id}/contacts` |
+| `LinkFormToSegment(ctx, segmentID, formID string) (*ObjectRef, error)` | `POST /segments/{id}/forms` |
+| `UnlinkFormFromSegment(ctx, segmentID, formID string) (*ObjectRef, error)` | `DELETE /segments/{id}/forms/{form_id}` |
+
+A `Filter` is either a rule (`Type: "rule"`, `Field`, `Operator`, `Value`) or a group (`Type: "and"` or `"or"`, `Rules`). Leave `Filter` nil for a static segment and add contacts with `AddContactToSegment`. `LinkFormToSegment` replaces the legacy `SubscriptionListID` on Paubox Forms.
+
+```go
+seg, err := client.CreateSegment(ctx, &paubox.CreateSegmentRequest{
+    Name: "Pro plan",
+    Filter: &paubox.Filter{Type: "and", Rules: []paubox.Filter{
+        {Type: "rule", Field: "contact.properties.plan", Operator: "eq", Value: "pro"},
+        {Type: "rule", Field: "contact.unsubscribed", Operator: "eq", Value: false},
+    }},
+})
+_, err = client.LinkFormToSegment(ctx, seg.ID, formID)
+```
+
+### Topics
+
+| Method | Route |
+|---|---|
+| `ListTopics(ctx, *ListParams) (*List[Topic], error)` | `GET /topics` |
+| `CreateTopic(ctx, *CreateTopicRequest) (*ObjectRef, error)` | `POST /topics` |
+| `GetTopic(ctx, id string) (*Topic, error)` | `GET /topics/{id}` |
+| `UpdateTopic(ctx, id string, *UpdateTopicRequest) (*ObjectRef, error)` | `PATCH /topics/{id}` |
+| `DeleteTopic(ctx, id string) (*DeletedObject, error)` | `DELETE /topics/{id}` |
+
+```go
+topic, err := client.CreateTopic(ctx, &paubox.CreateTopicRequest{
+    Name: "Product news", DefaultSubscription: "opt_in", Visibility: "public",
+})
+```
+
+### Events
+
+| Method | Route |
+|---|---|
+| `ListEvents(ctx, *ListEventsParams) (*List[EventDefinition], error)` | `GET /events` (filters: `System`, `Search`) |
+| `CreateEvent(ctx, *CreateEventRequest) (*ObjectRef, error)` | `POST /events` |
+| `SendEvent(ctx, *SendEventRequest) (*SendEventResponse, error)` | `POST /events/send` |
+| `GetEvent(ctx, event string) (*EventDefinition, error)` | `GET /events/{id}` |
+| `UpdateEvent(ctx, event string, *UpdateEventRequest) (*ObjectRef, error)` | `PATCH /events/{id}` |
+| `DeleteEvent(ctx, event string) (*DeletedObject, error)` | `DELETE /events/{id}` |
+
+`event` is the definition's ID or name. `SendEvent` takes exactly one of `ContactID`, `Email` or `SegmentID`.
+
+```go
+_, err := client.CreateEvent(ctx, &paubox.CreateEventRequest{
+    Name: "plan_upgraded", Schema: map[string]string{"plan": "string", "seats": "number"},
+})
+_, err = client.SendEvent(ctx, &paubox.SendEventRequest{
+    Event: "plan_upgraded", Email: "jane@example.com",
+    Payload: map[string]any{"plan": "pro", "seats": 5},
+})
+```
+
+### Broadcasts
+
+| Method | Route |
+|---|---|
+| `ListBroadcasts(ctx, *ListBroadcastsParams) (*List[BroadcastSummary], error)` | `GET /broadcasts` (filter: `Status`) |
+| `CreateBroadcast(ctx, *CreateBroadcastRequest) (*ObjectRef, error)` | `POST /broadcasts` (always a draft) |
+| `GetBroadcastMetrics(ctx, *BroadcastMetricsParams) (*Metrics, error)` | `GET /broadcasts/metrics` |
+| `GetBroadcast(ctx, id string) (*Broadcast, error)` | `GET /broadcasts/{id}` |
+| `UpdateBroadcast(ctx, id string, *UpdateBroadcastRequest) (*ObjectRef, error)` | `PATCH /broadcasts/{id}` |
+| `DeleteBroadcast(ctx, id string) (*DeletedObject, error)` | `DELETE /broadcasts/{id}` |
+| `DuplicateBroadcast(ctx, id string) (*ObjectRef, error)` | `POST /broadcasts/{id}/duplicate` |
+| `GetBroadcastAudience(ctx, id string) (*BroadcastAudience, error)` | `GET /broadcasts/{id}/audience` |
+| `PreviewBroadcast(ctx, id string, *PreviewBroadcastRequest) (*RenderedEmail, error)` | `POST /broadcasts/{id}/preview` |
+| `SendTestBroadcast(ctx, id string, *TestBroadcastRequest) (*TestBroadcastResult, error)` | `POST /broadcasts/{id}/test` |
+| `SendBroadcast(ctx, id string, *SendBroadcastRequest) (*BroadcastStatus, error)` | `POST /broadcasts/{id}/send` |
+| `CancelBroadcast(ctx, id string) (*BroadcastStatus, error)` | `POST /broadcasts/{id}/cancel` |
+| `ListBroadcastRecipients(ctx, id, recipientType string, *ListBroadcastRecipientsParams) (*List[BroadcastRecipient], error)` | `GET /broadcasts/{id}/recipients?type=` (`recipientType` is required: `sent`, `delivered`, `delivery_delayed`, `opened`, `clicked`, `bounced`, `complained`, `unsubscribed`, `suppressed`, `failed` or `canceled`) |
+| `ListBroadcastClickedLinks(ctx, id string, *ListParams) (*List[ClickedLink], error)` | `GET /broadcasts/{id}/clicked-links` |
+
+Sending is always a three-step flow: create a draft, check the audience, then send. `SendBroadcastRequest.ScheduledAt` takes an RFC 3339 time or `"in <n> minutes|hours|days"`; leave it empty, or pass a nil request, to send now. Metrics params embed `MetricsParams` (`StartDate`, `EndDate`, `Timezone`, `Granularity`, `Metrics`, `Dimensions`).
+
+```go
+draft, err := client.CreateBroadcast(ctx, &paubox.CreateBroadcastRequest{
+    Name: paubox.Ptr("October update"), SegmentID: seg.ID, TopicID: paubox.Ptr(topic.ID),
+    From: "news@example.com", Subject: "What is new in October",
+    HTML: paubox.Ptr(`<p>Hi {{contact.first_name}}</p><a href="{{{unsubscribe_url}}}">Unsubscribe</a>`),
+})
+audience, err := client.GetBroadcastAudience(ctx, draft.ID)
+status, err := client.SendBroadcast(ctx, draft.ID, &paubox.SendBroadcastRequest{
+    ScheduledAt:             "in 2 hours",
+    ExpectedRecipientsCount: paubox.Ptr(audience.RecipientsCount),
+})
+metrics, err := client.GetBroadcastMetrics(ctx, &paubox.BroadcastMetricsParams{
+    BroadcastIDs: []string{draft.ID},
+})
+bounced, err := client.ListBroadcastRecipients(ctx, draft.ID, "bounced", nil)
+```
+
+A draft holds either inline content or a template, never both. To switch a template-based draft to inline HTML, clear `TemplateID` in the same update:
+
+```go
+_, err = client.UpdateBroadcast(ctx, draft.ID, &paubox.UpdateBroadcastRequest{
+    TemplateID: paubox.Null[string](),
+    HTML:       paubox.Value("<p>Hi {{contact.first_name}}</p>"),
+})
+```
+
+### Automations
+
+| Method | Route |
+|---|---|
+| `ListAutomations(ctx, *ListAutomationsParams) (*List[AutomationSummary], error)` | `GET /automations` (filter: `Status`) |
+| `CreateAutomation(ctx, *CreateAutomationRequest) (*ObjectRef, error)` | `POST /automations` (always disabled) |
+| `GetAutomationMetrics(ctx, *AutomationMetricsParams) (*Metrics, error)` | `GET /automations/metrics` |
+| `GetAutomation(ctx, id string) (*Automation, error)` | `GET /automations/{id}` |
+| `UpdateAutomation(ctx, id string, *UpdateAutomationRequest) (*ObjectRef, error)` | `PATCH /automations/{id}` |
+| `DeleteAutomation(ctx, id string) (*DeletedObject, error)` | `DELETE /automations/{id}` |
+| `DuplicateAutomation(ctx, id string) (*ObjectRef, error)` | `POST /automations/{id}/duplicate` |
+| `StopAutomation(ctx, id string, *StopAutomationRequest) (*AutomationStatus, error)` | `POST /automations/{id}/stop` |
+| `ListAutomationRuns(ctx, id string, *ListAutomationRunsParams) (*List[AutomationRunSummary], error)` | `GET /automations/{id}/runs` (filters: `Status`, `ContactID`) |
+| `GetAutomationRun(ctx, id, runID string) (*AutomationRun, error)` | `GET /automations/{id}/runs/{run_id}` |
+
+An automation is a list of keyed `AutomationStep`s (`Key`, `Type`, `Config map[string]any`) joined by `AutomationConnection`s. Enable it with `UpdateAutomation` and `Status: paubox.Ptr("enabled")`.
+
+```go
+auto, err := client.CreateAutomation(ctx, &paubox.CreateAutomationRequest{
+    Name: "Upgrade follow-up",
+    Steps: []paubox.AutomationStep{
+        {Key: "start", Type: "trigger", Config: map[string]any{"event_name": "plan_upgraded"}},
+        {Key: "wait", Type: "delay", Config: map[string]any{"duration": "1 day"}},
+        {Key: "follow_up", Type: "send_email", Config: map[string]any{
+            "template": map[string]any{"id": templateID}, "from": "news@example.com",
+        }},
+    },
+    Connections: []paubox.AutomationConnection{
+        {From: "start", To: "wait", Type: "default"},
+        {From: "wait", To: "follow_up", Type: "default"},
+    },
+})
+_, err = client.UpdateAutomation(ctx, auto.ID, &paubox.UpdateAutomationRequest{Status: paubox.Ptr("enabled")})
+```
+
+### Exports and audit log
+
+| Method | Route |
+|---|---|
+| `ListExports(ctx, *ListParams) (*List[Export], error)` | `GET /exports` |
+| `CreateExport(ctx, *CreateExportRequest) (*Export, error)` | `POST /exports` |
+| `GetExport(ctx, id string) (*Export, error)` | `GET /exports/{id}` |
+| `ListAuditLog(ctx, *ListAuditLogParams) (*List[AuditEntry], error)` | `GET /audit-log` (filters: `ActorType`, `ActorID`, `Action`, `ResourceType`, `ResourceID`, `ResourceName`, `StartDate`, `EndDate`) |
+
+```go
+export, err := client.CreateExport(ctx, &paubox.CreateExportRequest{Type: "contacts", SegmentID: seg.ID})
+// Poll until export.Status is "completed", then download *export.DownloadURL (valid 15 minutes).
+export, err = client.GetExport(ctx, export.ID)
+```
+
+### Settings
+
+| Method | Route |
+|---|---|
+| `GetSettings(ctx) (*Settings, error)` | `GET /settings` |
+| `UpdateSettings(ctx, *UpdateSettingsRequest) (*Settings, error)` | `PATCH /settings` |
+
+Sending a broadcast and enabling an automation both need `Business.PhysicalAddress` to be set.
+
+`UpdateSettingsRequest` takes its own section types (`BusinessUpdate`, `SendingUpdate`, `UnsubscribePageUpdate`, `AutoPauseUpdate`), so the read-only `UnsubscribePage.LogoURL` from `GetSettings` is never sent back.
+
+```go
+_, err := client.UpdateSettings(ctx, &paubox.UpdateSettingsRequest{
+    Business: &paubox.BusinessUpdate{
+        CompanyName:     paubox.Value("Example Health"),
+        PhysicalAddress: paubox.Value("1 Main St, San Francisco, CA 94105"),
+    },
+    UnsubscribePage: &paubox.UnsubscribePageUpdate{Description: paubox.Null[string]()},
+})
+```
+
+### Versioned templates and template folders
+
+These are the Email API's versioned templates, which broadcasts and automations send. They are separate from the Handlebars [dynamic templates](#dynamic-templates) above, which is why their methods are named `*EmailTemplate*`.
+
+| Method | Route |
+|---|---|
+| `ListEmailTemplates(ctx, *ListEmailTemplatesParams) (*List[EmailTemplateSummary], error)` | `GET /templates` (filter: `FolderID`) |
+| `CreateEmailTemplate(ctx, *CreateEmailTemplateRequest) (*EmailTemplate, error)` | `POST /templates` |
+| `GetEmailTemplate(ctx, template string) (*EmailTemplate, error)` | `GET /templates/{template}` |
+| `UpdateEmailTemplate(ctx, template string, *UpdateEmailTemplateRequest) (*EmailTemplate, error)` | `PATCH /templates/{template}` |
+| `DeleteEmailTemplate(ctx, template string) (*DeletedObject, error)` | `DELETE /templates/{template}` |
+| `PublishEmailTemplate(ctx, template string) (*EmailTemplate, error)` | `POST /templates/{template}/publish` |
+| `DuplicateEmailTemplate(ctx, template string) (*EmailTemplate, error)` | `POST /templates/{template}/duplicate` |
+| `RenderEmailTemplate(ctx, template string, *RenderEmailTemplateRequest) (*RenderedEmailTemplate, error)` | `POST /templates/{template}/render` |
+| `RevertEmailTemplate(ctx, template, versionID string) (*EmailTemplate, error)` | `POST /templates/{template}/revert` |
+| `ListEmailTemplateVersions(ctx, template string, *ListParams) (*List[EmailTemplateVersionSummary], error)` | `GET /templates/{template}/versions` |
+| `GetEmailTemplateVersion(ctx, template, versionID string) (*EmailTemplateVersion, error)` | `GET /templates/{template}/versions/{version_id}` |
+| `ListTemplateFolders(ctx, *ListParams) (*List[TemplateFolder], error)` | `GET /template-folders` |
+| `CreateTemplateFolder(ctx, *TemplateFolderRequest) (*TemplateFolder, error)` | `POST /template-folders` |
+| `GetTemplateFolder(ctx, id string) (*TemplateFolder, error)` | `GET /template-folders/{id}` |
+| `UpdateTemplateFolder(ctx, id string, *TemplateFolderRequest) (*TemplateFolder, error)` | `PATCH /template-folders/{id}` |
+| `DeleteTemplateFolder(ctx, id string) (*DeletedObject, error)` | `DELETE /template-folders/{id}` |
+
+`template` is the template's ID or alias.
+
+```go
+tmpl, err := client.CreateEmailTemplate(ctx, &paubox.CreateEmailTemplateRequest{
+    Name: "Welcome", Alias: paubox.Ptr("welcome"), Subject: paubox.Ptr("Welcome!"),
+    HTML: "<p>Hi {{name}}</p>",
+})
+tmpl, err = client.PublishEmailTemplate(ctx, "welcome")
+rendered, err := client.RenderEmailTemplate(ctx, "welcome", &paubox.RenderEmailTemplateRequest{
+    Variables: map[string]any{"name": "Jane"},
+})
+
+// Take the template out of its folder.
+tmpl, err = client.UpdateEmailTemplate(ctx, "welcome", &paubox.UpdateEmailTemplateRequest{
+    FolderID: paubox.Null[string](),
+})
+```
+
+### Suppressions
+
+| Method | Route |
+|---|---|
+| `ListSuppressions(ctx, *ListSuppressionsParams) (*List[Suppression], error)` | `GET /suppressions` (filters: `Origin`, `Reason`) |
+| `CreateSuppression(ctx, *CreateSuppressionRequest) (*Suppression, error)` | `POST /suppressions` |
+| `GetSuppression(ctx, suppression string) (*Suppression, error)` | `GET /suppressions/{suppression}` |
+| `DeleteSuppression(ctx, suppression string) (*DeletedObject, error)` | `DELETE /suppressions/{suppression}` |
+| `AddSuppressions(ctx, emails []string) (*AddSuppressionsResponse, error)` | `POST /suppressions/batch/add` |
+| `RemoveSuppressions(ctx, *RemoveSuppressionsRequest) (*RemoveSuppressionsResponse, error)` | `POST /suppressions/batch/remove` |
+
+`suppression` is the suppression's ID or email address. The suppression list is checked on every send.
+
+```go
+_, err := client.AddSuppressions(ctx, []string{"a@example.com", "b@example.com"})
+_, err = client.RemoveSuppressions(ctx, &paubox.RemoveSuppressionsRequest{Emails: []string{"a@example.com"}})
+```
+
+### Not covered
+
+- Brands (`/brands`) aren't published at the public base URL.
+- The unsubscribe page logo upload (`PUT` and `DELETE /settings/unsubscribe_page/logo`) isn't available yet.
+
+---
+
 ## Paubox Webhooks
 
 Webhook subscriptions use a dedicated client against the Paubox webhooks service. Endpoints authenticate with a **scoped API key** sent as `Authorization: Bearer <key>` — the same scheme as Forms, and a different one from the Email API's `Token token=`. Endpoint IDs are UUID strings.
@@ -528,10 +887,12 @@ Creates a new form and returns its UUID. `POST /api/forms`
 | `Recipient` | `string` | | Comma-separated notification recipient emails. |
 | `Signable` | `bool` | | Enable signature support. |
 | `SignatureConfirmationLabel` | `string` | | Label for the signature confirmation checkbox. |
-| `SubscriptionListID` | `string` | | Linked marketing subscription list. |
+| `SubscriptionListID` | `string` | | Legacy Paubox Marketing subscription list to link (see below). |
 | `Type` | `string` | | Form type (e.g. `"marketing_form"`). |
 | `Active` | `bool` | | Whether the form accepts submissions. |
 | `SubmissionCount` | `int` | | Seeds the submission counter. |
+
+`SubscriptionListID` links a form to a legacy Paubox Marketing subscription list. The Forms service still honours it for forms already linked that way, but new forms should be linked to a Marketing segment in the Email API with `POST https://api.paubox.com/v1/email/segments/{segment_id}/forms` (body `{"form_id": "..."}`).
 
 **`CreateFormResponse`**
 
@@ -569,7 +930,7 @@ Applies a partial update. PATCH-style semantics: nil pointer fields (and a nil `
 | `VanityURL` | `*string` | New vanity URL slug. |
 | `Recipient` | `*string` | New comma-separated notification recipient list. |
 | `Active` | `*bool` | Toggle whether the form accepts submissions. |
-| `SubscriptionListID` | `*string` | New linked subscription list. |
+| `SubscriptionListID` | `*string` | New linked legacy Paubox Marketing subscription list. |
 
 **`UpdateFormResponse`**
 
@@ -751,7 +1112,7 @@ Return the raw exported file bytes. The bytes may contain PHI — handle and sto
 | `SignatureConfirmationLabel` | `*string` | Signature confirmation checkbox label, when configured. |
 | `SubmissionCount` | `int` | Number of submissions received. |
 | `Type` | `*string` | Form type (e.g. `"marketing_form"`), when set. |
-| `SubscriptionListID` | `*string` | Linked marketing subscription list, when set. |
+| `SubscriptionListID` | `*string` | Linked legacy Paubox Marketing subscription list, when set. |
 | `Deleted` | `bool` | Whether the form is soft-deleted. |
 | `Archived` | `bool` | Whether the form is archived. |
 
@@ -759,7 +1120,7 @@ Return the raw exported file bytes. The bytes may contain PHI — handle and sto
 
 ## Errors
 
-All API errors — from both the Email `Client` and the `FormsClient` — are returned as `*PauboxError`. Use `errors.Is` with sentinels to match by HTTP status, or `errors.As` to access the full detail. The two services use different error envelopes on the wire (`{"errors":[…]}` for Email, `{"message":"…"}` for Forms); the SDK normalises both into the same type.
+All API errors — from both the Email `Client` and the `FormsClient` — are returned as `*PauboxError`. Use `errors.Is` with sentinels to match by HTTP status, or `errors.As` to access the full detail. The services use different error envelopes on the wire: `{"errors":[…]}` for the original Email endpoints, `{"statusCode","name","message"}` for [contacts, segments, broadcasts and the rest of that section](#contacts-segments-broadcasts-and-automations), and `{"message":"…"}` for Forms. `/templates`, `/template-folders` and `/suppressions` use both: `{"statusCode","name","message"}` for most errors, but `{"errors":[…]}` with status 401 when the key is bad or the account is inactive. The SDK normalises all of them into the same type.
 
 ```go
 var apiErr *paubox.PauboxError
@@ -778,9 +1139,9 @@ if errors.Is(err, paubox.ErrUnauthorized) {
 | Field | Type | Description |
 |---|---|---|
 | `StatusCode` | `int` | HTTP status code. |
-| `Code` | `string` | Application-level error code from the API. |
-| `Title` | `string` | Short error summary. |
-| `Details` | `string` | Extended error description. |
+| `Code` | `string` | Application-level error code from the API. For `{"statusCode","name","message"}` errors this is the `name`, e.g. `"not_found"`, `"conflict"` or `"validation_error"`; switch on it rather than on `Title`. For `{"errors":[…]}` errors it is the first error's numeric `code` as a string, e.g. `"401"`. |
+| `Title` | `string` | Short error summary: the `message` for `{"statusCode","name","message"}` errors, the first error's `title` for `{"errors":[…]}`. |
+| `Details` | `string` | Extended error description: the first error's `details` for `{"errors":[…]}`; empty for `{"statusCode","name","message"}`. |
 | `RequestID` | `string` | `X-Request-Id` header value. Include when contacting support. |
 | `Raw` | `[]byte` | Unmodified response body for debugging. Never logged by the SDK. |
 

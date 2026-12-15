@@ -17,13 +17,13 @@ func (c *FormsClient) ArchiveForm(ctx context.Context, id string) (*FormActionRe
 	if err := c.requireKey("ArchiveForm"); err != nil {
 		return nil, err
 	}
-	id = strings.TrimSpace(id)
-	if id == "" {
-		return nil, fmt.Errorf("paubox: ArchiveForm: id must not be empty")
+	id, err := pathSegment("ArchiveForm", "id", strings.TrimSpace(id))
+	if err != nil {
+		return nil, err
 	}
 
 	var resp FormActionResponse
-	if err := c.doJSON(ctx, http.MethodPost, "/api/forms/"+url.PathEscape(id)+"/archive", nil, &resp); err != nil {
+	if err := c.doJSON(ctx, http.MethodPost, "/api/forms/"+id+"/archive", nil, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -37,13 +37,13 @@ func (c *FormsClient) UnarchiveForm(ctx context.Context, id string) (*FormAction
 	if err := c.requireKey("UnarchiveForm"); err != nil {
 		return nil, err
 	}
-	id = strings.TrimSpace(id)
-	if id == "" {
-		return nil, fmt.Errorf("paubox: UnarchiveForm: id must not be empty")
+	id, err := pathSegment("UnarchiveForm", "id", strings.TrimSpace(id))
+	if err != nil {
+		return nil, err
 	}
 
 	var resp FormActionResponse
-	if err := c.doJSON(ctx, http.MethodPost, "/api/forms/"+url.PathEscape(id)+"/unarchive", nil, &resp); err != nil {
+	if err := c.doJSON(ctx, http.MethodPost, "/api/forms/"+id+"/unarchive", nil, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil

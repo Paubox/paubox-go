@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 )
 
@@ -33,12 +32,13 @@ type submitFormAttachmentWire struct {
 //
 // API: GET /public/form_data/{formID}
 func (c *FormsClient) GetPublicForm(ctx context.Context, formID string) (*Form, error) {
-	if strings.TrimSpace(formID) == "" {
-		return nil, fmt.Errorf("paubox: GetPublicForm: formID must not be empty")
+	formID, err := pathSegment("GetPublicForm", "formID", formID)
+	if err != nil {
+		return nil, err
 	}
 
 	var form Form
-	if err := c.doJSON(ctx, http.MethodGet, "/public/form_data/"+url.PathEscape(formID), nil, &form); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, "/public/form_data/"+formID, nil, &form); err != nil {
 		return nil, err
 	}
 	return &form, nil
@@ -58,8 +58,9 @@ func (c *FormsClient) GetPublicForm(ctx context.Context, formID string) (*Form, 
 //
 // API: POST /api/forms/{formID}/submissions
 func (c *FormsClient) SubmitForm(ctx context.Context, formID string, req *SubmitFormRequest) error {
-	if strings.TrimSpace(formID) == "" {
-		return fmt.Errorf("paubox: SubmitForm: formID must not be empty")
+	formID, err := pathSegment("SubmitForm", "formID", formID)
+	if err != nil {
+		return err
 	}
 	if req == nil {
 		return fmt.Errorf("paubox: SubmitForm: request must not be nil")
@@ -87,5 +88,5 @@ func (c *FormsClient) SubmitForm(ctx context.Context, formID string, req *Submit
 		}
 	}
 
-	return c.doJSON(ctx, http.MethodPost, "/api/forms/"+url.PathEscape(formID)+"/submissions", wire, nil)
+	return c.doJSON(ctx, http.MethodPost, "/api/forms/"+formID+"/submissions", wire, nil)
 }
