@@ -98,4 +98,4 @@ package paubox
 //
 // This constant and the newest release heading in CHANGELOG.md are kept in
 // lockstep by TestVersionMatchesChangelog.
-const Version = "2.0.0"
+const Version = "2.1.0"

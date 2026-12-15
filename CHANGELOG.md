@@ -7,6 +7,13 @@ Entries below 1.0.0 were written by hand; from 1.0.0 onward this file is
 maintained by release-please, and pending changes live in the open release pull
 request rather than in an "Unreleased" section here.
 
+## [2.1.0](https://github.com/Paubox/paubox-go/compare/v2.0.0...v2.1.0) (2026-12-15)
+
+
+### Features
+
+* add the Marketing API (contacts, segments, broadcasts and more) to the Email client ([#25](https://github.com/Paubox/paubox-go/issues/25)) ([00e4b6d](https://github.com/Paubox/paubox-go/commit/00e4b6d76314157144072bf3dfa97154197cabe3))
+
 ## [2.0.0](https://github.com/Paubox/paubox-go/compare/v1.2.1...v2.0.0) (2026-10-14)
 
 
