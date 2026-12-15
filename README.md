@@ -1,6 +1,6 @@
 # paubox-go
 
-The official Go SDK for the [Paubox](https://www.paubox.com) Email and Forms APIs — HIPAA-compliant email and form collection for healthcare developers.
+The official Go SDK for the [Paubox](https://www.paubox.com) Email and Forms APIs — HIPAA-compliant email, contacts, broadcasts and automations, and form collection for healthcare developers.
 
 [![CI](https://github.com/paubox/paubox-go/actions/workflows/ci.yml/badge.svg)](https://github.com/paubox/paubox-go/actions/workflows/ci.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/paubox/paubox-go/v2.svg)](https://pkg.go.dev/github.com/paubox/paubox-go/v2)
@@ -220,6 +220,109 @@ resp, err := client.SendTemplatedMessage(ctx, &paubox.SendTemplatedMessageReques
 })
 ```
 </details>
+
+### Contacts, segments, broadcasts and automations
+
+Contacts, segments, topics, events, broadcasts, automations, imports, exports, the audit log, settings, versioned templates and suppressions are part of the Paubox Email API. They are methods on the same `*Client` and use the same API key; a key with the `email_api` or `marketing` scope works. Lists return `*paubox.List[T]` with `HasMore`, and take `paubox.ListParams` (`Limit`, `After`, `Before`) for cursor paging. Creates and updates return `*paubox.ObjectRef`, and deletes return `*paubox.DeletedObject`. Every method is listed in [api.md](api.md#contacts-segments-broadcasts-and-automations).
+
+<details>
+<summary><strong>Contacts, topics and segments</strong></summary>
+
+```go
+topic, err := client.CreateTopic(ctx, &paubox.CreateTopicRequest{
+    Name: "Product news", DefaultSubscription: "opt_in", Visibility: "public",
+})
+
+_, err = client.CreateContact(ctx, &paubox.CreateContactRequest{
+    Email:      "jane@example.com",
+    FirstName:  paubox.Ptr("Jane"),
+    Properties: map[string]any{"plan": "pro"},
+    Topics:     []paubox.TopicSubscription{{ID: topic.ID, Subscription: "opt_in"}},
+})
+
+contact, err := client.GetContact(ctx, "jane@example.com")
+
+seg, err := client.CreateSegment(ctx, &paubox.CreateSegmentRequest{
+    Name: "Pro plan",
+    Filter: &paubox.Filter{Type: "rule", Field: "contact.properties.plan", Operator: "eq", Value: "pro"},
+})
+
+page := &paubox.ListParams{Limit: paubox.Ptr(100)}
+members, err := client.ListSegmentContacts(ctx, seg.ID, page)
+if members.HasMore {
+    page.After = members.Data[len(members.Data)-1].ID
+    members, err = client.ListSegmentContacts(ctx, seg.ID, page)
+}
+
+// Link a Paubox Form so its submissions join the segment.
+_, err = client.LinkFormToSegment(ctx, seg.ID, formID)
+```
+</details>
+
+<details>
+<summary><strong>Broadcasts: draft, audience, send</strong></summary>
+
+```go
+draft, err := client.CreateBroadcast(ctx, &paubox.CreateBroadcastRequest{
+    SegmentID: seg.ID,
+    TopicID:   paubox.Ptr(topic.ID),
+    From:      "news@example.com",
+    Subject:   "What is new in October",
+    HTML:      paubox.Ptr(`<p>Hi {{contact.first_name}}</p><a href="{{{unsubscribe_url}}}">Unsubscribe</a>`),
+})
+
+audience, err := client.GetBroadcastAudience(ctx, draft.ID)
+
+status, err := client.SendBroadcast(ctx, draft.ID, &paubox.SendBroadcastRequest{
+    ScheduledAt:             "in 2 hours",
+    ExpectedRecipientsCount: paubox.Ptr(audience.RecipientsCount),
+})
+
+_, err = client.CancelBroadcast(ctx, draft.ID)
+```
+</details>
+
+<details>
+<summary><strong>Events and automations</strong></summary>
+
+```go
+_, err := client.CreateEvent(ctx, &paubox.CreateEventRequest{
+    Name: "plan_upgraded", Schema: map[string]string{"plan": "string"},
+})
+
+auto, err := client.CreateAutomation(ctx, &paubox.CreateAutomationRequest{
+    Name: "Upgrade follow-up",
+    Steps: []paubox.AutomationStep{
+        {Key: "start", Type: "trigger", Config: map[string]any{"event_name": "plan_upgraded"}},
+        {Key: "follow_up", Type: "send_email", Config: map[string]any{
+            "template": map[string]any{"id": templateID}, "from": "news@example.com",
+        }},
+    },
+    Connections: []paubox.AutomationConnection{{From: "start", To: "follow_up", Type: "default"}},
+})
+_, err = client.UpdateAutomation(ctx, auto.ID, &paubox.UpdateAutomationRequest{Status: paubox.Ptr("enabled")})
+
+_, err = client.SendEvent(ctx, &paubox.SendEventRequest{
+    Event: "plan_upgraded", Email: "jane@example.com", Payload: map[string]any{"plan": "pro"},
+})
+```
+</details>
+
+<details>
+<summary><strong>Suppressions and versioned templates</strong></summary>
+
+```go
+_, err := client.AddSuppressions(ctx, []string{"bounced@example.com"})
+sup, err := client.GetSuppression(ctx, "bounced@example.com")
+
+tmpl, err := client.CreateEmailTemplate(ctx, &paubox.CreateEmailTemplateRequest{
+    Name: "Welcome", Alias: paubox.Ptr("welcome"), HTML: "<p>Hi {{name}}</p>",
+})
+tmpl, err = client.PublishEmailTemplate(ctx, tmpl.ID)
+```
+</details>
+
+Errors from these endpoints carry the API's error `name` in `PauboxError.Code` (for example `"conflict"` or `"validation_error"`) and its message in `Title`.
 
 ---
 

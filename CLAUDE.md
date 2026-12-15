@@ -32,7 +32,7 @@ go install golang.org/x/vuln/cmd/govulncheck@latest
 
 ## Architecture
 
-**Module:** `github.com/paubox/paubox-go/v2` — HIPAA-compliant SDK. **No external runtime dependencies** (stdlib only). Scope is the Email API (messages + dynamic templates) **plus Paubox Forms** (forms CRUD, lifecycle, public submission, submission exports). Since 2026-12-15 Marketing (contacts, segments, broadcasts and the rest) is part of the Email API under `https://api.paubox.com/v1/email`, authenticated with Email API keys; this SDK does not cover those resources yet, and adding them is a normal feature change.
+**Module:** `github.com/paubox/paubox-go/v2` — HIPAA-compliant SDK. **No external runtime dependencies** (stdlib only). Scope is the Email API (messages + dynamic templates) **plus Paubox Forms** (forms CRUD, lifecycle, public submission, submission exports). Since 2026-12-15 Marketing (contacts, segments, broadcasts and the rest) is part of the Email API under `https://api.paubox.com/v1/email`, authenticated with Email API keys, and the SDK covers it as methods on the Email `Client` (see "Contacts, segments, broadcasts and automations" below). Brands and the unsubscribe-page logo upload are not published and stay out.
 
 Two clients, two choke-points, one shared retry loop (`client.go:doHTTP()`):
 
@@ -50,6 +50,16 @@ Two clients, two choke-points, one shared retry loop (`client.go:doHTTP()`):
 - `forms_public.go` — public (no-auth) endpoints: `GetPublicForm`, `SubmitForm`
 - `forms_submissions.go` — `ListFormSubmissions` + CSV/PDF exports (raw bytes via `exportRaw`)
 
+### Contacts, segments, broadcasts and automations
+
+These methods hang off the Email `Client` and go through `do()`/`doJSON()` like every other Email call; the contract is `docs/marketing/openapi/contract/customer.yaml` in `pb_email_api`.
+
+- `pagination.go` — `ListParams`, `List[T]`, `ObjectRef`, `DeletedObject`, query helpers, `pathSegment` (validates and `url.PathEscape`s ids, emails and aliases) and `callJSON[T]`
+- `contacts.go` (contacts, contact properties, contact imports), `segments.go` (segments, topics), `events.go`, `broadcasts.go`, `automations.go`, `exports.go` (exports, audit log, settings), `email_templates.go` (versioned `/templates` and `/template-folders`; named `*EmailTemplate*` because `ListTemplates` etc. are the legacy `/dynamic_templates`), `suppressions.go` — each with a matching `*_types.go`
+- `resources_test.go` — one table covering method, URI and body for every endpoint, plus error-envelope, validation and decoding tests
+
+Optional request bodies (send, preview, stop) must never pass a typed nil pointer to `doJSON` — it would marshal as `null`.
+
 ### Retry logic
 
 - GET and DELETE: retry on 429 + 5xx, up to `RetryConfig.MaxAttempts`
@@ -61,6 +71,8 @@ Two clients, two choke-points, one shared retry loop (`client.go:doHTTP()`):
 The Email API returns `{"errors":[{"code":int,"title":"...","details":"..."}]}`. `parseAPIError()` in `errors.go` handles this and produces `*PauboxError`. Sentinel errors (`ErrUnauthorized`, `ErrNotFound`, etc.) match by `StatusCode` only via `errors.Is()`.
 
 The Forms service envelope is different: `{"message":"..."}` (sometimes an empty body, sometimes plain text on the CSV/PDF export error paths). `parseFormsAPIError()` in `errors.go` tries the `{"message":...}` envelope first (→ `Title`), falls back to the Email `{"errors":[...]}` envelope, and finally to `http.StatusText`. It produces the same `*PauboxError`, so the sentinels work identically for both APIs.
+
+The contacts/segments/broadcasts family (and `/templates`, `/suppressions`) answers `{"statusCode":int,"name":"...","message":"..."}`. `parseAPIError()` tries that envelope after the `{"errors":[...]}` one and maps `name` → `Code`, `message` → `Title`.
 
 ### Dynamic template uploads
 

@@ -122,3 +122,31 @@ func TestSentinelErrors_StatusCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestParseAPIError_NamedWireFormat(t *testing.T) {
+	raw := []byte(`{"statusCode":409,"name":"conflict","message":"a contact with this email already exists"}`)
+	e := parseAPIError(http.StatusConflict, "rid-9", raw)
+
+	if e.StatusCode != 409 {
+		t.Errorf("StatusCode = %d, want 409", e.StatusCode)
+	}
+	if e.Code != "conflict" {
+		t.Errorf("Code = %q, want conflict", e.Code)
+	}
+	if e.Title != "a contact with this email already exists" {
+		t.Errorf("Title = %q, want the message", e.Title)
+	}
+	if e.RequestID != "rid-9" {
+		t.Errorf("RequestID = %q, want rid-9", e.RequestID)
+	}
+}
+
+func TestParseAPIError_NamedWireFormatWithoutMessage(t *testing.T) {
+	e := parseAPIError(http.StatusUnprocessableEntity, "", []byte(`{"statusCode":422,"name":"validation_error"}`))
+	if e.Code != "validation_error" {
+		t.Errorf("Code = %q, want validation_error", e.Code)
+	}
+	if e.Title != "Unprocessable Entity" {
+		t.Errorf("Title = %q, want 'Unprocessable Entity'", e.Title)
+	}
+}
