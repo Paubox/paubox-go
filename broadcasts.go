@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 func (p *MetricsParams) apply(q url.Values) {
@@ -171,18 +172,23 @@ func (c *Client) CancelBroadcast(ctx context.Context, id string) (*BroadcastStat
 	return callJSON[BroadcastStatus](ctx, c, http.MethodPost, "/broadcasts/"+p+"/cancel", nil)
 }
 
-// ListBroadcastRecipients returns a page of a broadcast's recipients.
+// ListBroadcastRecipients returns a page of a broadcast's recipients who had
+// the event recipientType ("sent", "delivered", "opened", "clicked",
+// "bounced" and so on) at least once.
 //
 // API: GET /broadcasts/{id}/recipients
-func (c *Client) ListBroadcastRecipients(ctx context.Context, id string, params *ListBroadcastRecipientsParams) (*List[BroadcastRecipient], error) {
+func (c *Client) ListBroadcastRecipients(ctx context.Context, id, recipientType string, params *ListBroadcastRecipientsParams) (*List[BroadcastRecipient], error) {
 	p, err := pathSegment("ListBroadcastRecipients", "id", id)
 	if err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(recipientType) == "" {
+		return nil, fmt.Errorf("paubox: ListBroadcastRecipients: recipientType must not be empty")
+	}
 	q := url.Values{}
+	q.Set("type", recipientType)
 	if params != nil {
 		params.apply(q)
-		setQuery(q, "type", params.Type)
 		setQuery(q, "email", params.Email)
 		setQuery(q, "bounce_type", params.BounceType)
 		setQuery(q, "url", params.URL)

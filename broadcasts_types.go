@@ -62,18 +62,21 @@ type CreateBroadcastRequest struct {
 }
 
 // UpdateBroadcastRequest is the request for [Client.UpdateBroadcast]. Only
-// the fields set are sent.
+// the fields set are sent; [Null] clears a nullable field. To switch a
+// template-based draft to inline content, set TemplateID to [Null] and HTML
+// to the new body. A null BrandID goes back to the default brand.
 type UpdateBroadcastRequest struct {
-	Name        *string  `json:"name,omitempty"`
-	SegmentID   *string  `json:"segment_id,omitempty"`
-	TopicID     *string  `json:"topic_id,omitempty"`
-	From        *string  `json:"from,omitempty"`
-	ReplyTo     []string `json:"reply_to,omitempty"`
-	Subject     *string  `json:"subject,omitempty"`
-	PreviewText *string  `json:"preview_text,omitempty"`
-	HTML        *string  `json:"html,omitempty"`
-	Text        *string  `json:"text,omitempty"`
-	TemplateID  *string  `json:"template_id,omitempty"`
+	Name        Nullable[string] `json:"name,omitempty"`
+	SegmentID   *string          `json:"segment_id,omitempty"`
+	TopicID     Nullable[string] `json:"topic_id,omitempty"`
+	From        *string          `json:"from,omitempty"`
+	ReplyTo     []string         `json:"reply_to,omitempty"`
+	Subject     *string          `json:"subject,omitempty"`
+	PreviewText Nullable[string] `json:"preview_text,omitempty"`
+	HTML        Nullable[string] `json:"html,omitempty"`
+	Text        Nullable[string] `json:"text,omitempty"`
+	TemplateID  Nullable[string] `json:"template_id,omitempty"`
+	BrandID     Nullable[string] `json:"brand_id,omitempty"`
 }
 
 // ListBroadcastsParams are the optional query parameters for
@@ -180,7 +183,6 @@ type RecipientLinkClick struct {
 // [Client.ListBroadcastRecipients].
 type ListBroadcastRecipientsParams struct {
 	ListParams
-	Type       string
 	Email      string
 	BounceType string
 	URL        string

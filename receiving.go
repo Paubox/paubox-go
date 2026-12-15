@@ -183,8 +183,9 @@ func (c *Client) ListReceivedEmails(ctx context.Context, req *ListReceivedEmails
 //
 // API: GET /receiving/{email_id}
 func (c *Client) GetReceivedEmail(ctx context.Context, emailID string) (*ReceivedEmail, error) {
-	if strings.TrimSpace(emailID) == "" {
-		return nil, fmt.Errorf("paubox: GetReceivedEmail: emailID must not be empty")
+	emailID, err := pathSegment("GetReceivedEmail", "emailID", emailID)
+	if err != nil {
+		return nil, err
 	}
 
 	var env receivedEmailDataEnvelope
@@ -202,11 +203,13 @@ func (c *Client) GetReceivedEmail(ctx context.Context, emailID string) (*Receive
 //
 // API: GET /receiving/{email_id}/attachments/{attachment_id}
 func (c *Client) DownloadAttachment(ctx context.Context, emailID, attachmentID string) (*AttachmentDownload, error) {
-	if strings.TrimSpace(emailID) == "" {
-		return nil, fmt.Errorf("paubox: DownloadAttachment: emailID must not be empty")
+	emailID, err := pathSegment("DownloadAttachment", "emailID", emailID)
+	if err != nil {
+		return nil, err
 	}
-	if strings.TrimSpace(attachmentID) == "" {
-		return nil, fmt.Errorf("paubox: DownloadAttachment: attachmentID must not be empty")
+	attachmentID, err = pathSegment("DownloadAttachment", "attachmentID", attachmentID)
+	if err != nil {
+		return nil, err
 	}
 
 	resp, err := c.do(ctx, http.MethodGet, "/receiving/"+emailID+"/attachments/"+attachmentID, nil, "")

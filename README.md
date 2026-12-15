@@ -223,7 +223,7 @@ resp, err := client.SendTemplatedMessage(ctx, &paubox.SendTemplatedMessageReques
 
 ### Contacts, segments, broadcasts and automations
 
-Contacts, segments, topics, events, broadcasts, automations, imports, exports, the audit log, settings, versioned templates and suppressions are part of the Paubox Email API. They are methods on the same `*Client` and use the same API key; a key with the `email_api` or `marketing` scope works. Lists return `*paubox.List[T]` with `HasMore`, and take `paubox.ListParams` (`Limit`, `After`, `Before`) for cursor paging. Creates and updates return `*paubox.ObjectRef`, and deletes return `*paubox.DeletedObject`. Every method is listed in [api.md](api.md#contacts-segments-broadcasts-and-automations).
+Contacts, segments, topics, events, broadcasts, automations, imports, exports, the audit log, settings, versioned templates and suppressions are part of the Paubox Email API. They are methods on the same `*Client` and use the same API key; a key with the `email_api` or `marketing` scope works. Lists return `*paubox.List[T]` with `HasMore`, and take `paubox.ListParams` (`Limit`, `After`, `Before`) for cursor paging. Most creates and updates return `*paubox.ObjectRef`; templates, template folders, suppressions, contact imports, exports and settings return the whole object. Deletes return `*paubox.DeletedObject`. In update requests, fields that can be cleared are `paubox.Nullable[T]`: leave them unset to keep the value, or use `paubox.Value(v)` or `paubox.Null[T]()`. Every method is listed in [api.md](api.md#contacts-segments-broadcasts-and-automations).
 
 <details>
 <summary><strong>Contacts, topics and segments</strong></summary>
@@ -279,6 +279,14 @@ status, err := client.SendBroadcast(ctx, draft.ID, &paubox.SendBroadcastRequest{
 })
 
 _, err = client.CancelBroadcast(ctx, draft.ID)
+
+// Switch a template-based draft to inline HTML.
+_, err = client.UpdateBroadcast(ctx, draft.ID, &paubox.UpdateBroadcastRequest{
+    TemplateID: paubox.Null[string](),
+    HTML:       paubox.Value("<p>Hi {{contact.first_name}}</p>"),
+})
+
+bounced, err := client.ListBroadcastRecipients(ctx, draft.ID, "bounced", nil)
 ```
 </details>
 
@@ -322,7 +330,7 @@ tmpl, err = client.PublishEmailTemplate(ctx, tmpl.ID)
 ```
 </details>
 
-Errors from these endpoints carry the API's error `name` in `PauboxError.Code` (for example `"conflict"` or `"validation_error"`) and its message in `Title`.
+Errors from these endpoints carry the API's error `name` in `PauboxError.Code` (for example `"conflict"` or `"validation_error"`) and its message in `Title`. The exception is a bad key or inactive account on `/templates`, `/template-folders` and `/suppressions`: that is a 401 in the original `{"errors":[…]}` format, so `Code` is `"401"`, `Title` is `"Invalid Access Token"` and `Details` has the explanation. `errors.Is(err, paubox.ErrUnauthorized)` and `paubox.ErrForbidden` work for both.
 
 ---
 

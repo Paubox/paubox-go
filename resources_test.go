@@ -45,8 +45,8 @@ func resourceCases() []resourceCase {
 			return ignore(c.GetContact(ctx, "jane@example.com"))
 		}, "GET", "/contacts/jane@example.com", ""},
 		{"UpdateContact", func(ctx context.Context, c *Client) error {
-			return ignore(c.UpdateContact(ctx, "c1", &UpdateContactRequest{Unsubscribed: Ptr(false), Properties: map[string]any{"plan": nil}}))
-		}, "PATCH", "/contacts/c1", `{"unsubscribed":false,"properties":{"plan":null}}`},
+			return ignore(c.UpdateContact(ctx, "c1", &UpdateContactRequest{FirstName: Value("Jane"), LastName: Null[string](), Unsubscribed: Ptr(false), Properties: map[string]any{"plan": nil}}))
+		}, "PATCH", "/contacts/c1", `{"first_name":"Jane","last_name":null,"unsubscribed":false,"properties":{"plan":null}}`},
 		{"DeleteContact", func(ctx context.Context, c *Client) error {
 			return ignore(c.DeleteContact(ctx, "c1"))
 		}, "DELETE", "/contacts/c1", ""},
@@ -88,8 +88,8 @@ func resourceCases() []resourceCase {
 			return ignore(c.GetContactProperty(ctx, "p1"))
 		}, "GET", "/contact-properties/p1", ""},
 		{"UpdateContactProperty", func(ctx context.Context, c *Client) error {
-			return ignore(c.UpdateContactProperty(ctx, "p1", &UpdateContactPropertyRequest{Label: Ptr("Plan")}))
-		}, "PATCH", "/contact-properties/p1", `{"label":"Plan"}`},
+			return ignore(c.UpdateContactProperty(ctx, "p1", &UpdateContactPropertyRequest{Label: Value("Plan"), FallbackValue: Null[any]()}))
+		}, "PATCH", "/contact-properties/p1", `{"label":"Plan","fallback_value":null}`},
 		{"DeleteContactProperty", func(ctx context.Context, c *Client) error {
 			return ignore(c.DeleteContactProperty(ctx, "p1"))
 		}, "DELETE", "/contact-properties/p1", ""},
@@ -157,8 +157,8 @@ func resourceCases() []resourceCase {
 			return ignore(c.GetTopic(ctx, "t1"))
 		}, "GET", "/topics/t1", ""},
 		{"UpdateTopic", func(ctx context.Context, c *Client) error {
-			return ignore(c.UpdateTopic(ctx, "t1", &UpdateTopicRequest{Visibility: Ptr("private")}))
-		}, "PATCH", "/topics/t1", `{"visibility":"private"}`},
+			return ignore(c.UpdateTopic(ctx, "t1", &UpdateTopicRequest{Description: Null[string](), Visibility: Ptr("private")}))
+		}, "PATCH", "/topics/t1", `{"description":null,"visibility":"private"}`},
 		{"DeleteTopic", func(ctx context.Context, c *Client) error {
 			return ignore(c.DeleteTopic(ctx, "t1"))
 		}, "DELETE", "/topics/t1", ""},
@@ -225,7 +225,7 @@ func resourceCases() []resourceCase {
 			return ignore(c.CancelBroadcast(ctx, "b1"))
 		}, "POST", "/broadcasts/b1/cancel", ""},
 		{"ListBroadcastRecipients", func(ctx context.Context, c *Client) error {
-			return ignore(c.ListBroadcastRecipients(ctx, "b1", &ListBroadcastRecipientsParams{Type: "bounced", BounceType: "permanent"}))
+			return ignore(c.ListBroadcastRecipients(ctx, "b1", "bounced", &ListBroadcastRecipientsParams{BounceType: "permanent"}))
 		}, "GET", "/broadcasts/b1/recipients?bounce_type=permanent&type=bounced", ""},
 		{"ListBroadcastClickedLinks", func(ctx context.Context, c *Client) error {
 			return ignore(c.ListBroadcastClickedLinks(ctx, "b1", page))
@@ -292,10 +292,11 @@ func resourceCases() []resourceCase {
 		}, "GET", "/settings", ""},
 		{"UpdateSettings", func(ctx context.Context, c *Client) error {
 			return ignore(c.UpdateSettings(ctx, &UpdateSettingsRequest{
-				Business:  &BusinessSettings{PhysicalAddress: Ptr("1 Main St")},
-				AutoPause: &AutoPauseUpdate{Enabled: Ptr(false)},
+				Business:        &BusinessUpdate{PhysicalAddress: Value("1 Main St"), CompanyName: Null[string]()},
+				UnsubscribePage: &UnsubscribePageUpdate{Title: Null[string](), PrimaryColor: Value("#112233")},
+				AutoPause:       &AutoPauseUpdate{Enabled: Ptr(false), BounceRate: Value(2.5), ComplaintRate: Null[float64]()},
 			}))
-		}, "PATCH", "/settings", `{"business":{"physical_address":"1 Main St"},"auto_pause":{"enabled":false}}`},
+		}, "PATCH", "/settings", `{"business":{"physical_address":"1 Main St","company_name":null},"unsubscribe_page":{"title":null,"primary_color":"#112233"},"auto_pause":{"enabled":false,"bounce_rate":2.5,"complaint_rate":null}}`},
 
 		{"ListEmailTemplates", func(ctx context.Context, c *Client) error {
 			return ignore(c.ListEmailTemplates(ctx, &ListEmailTemplatesParams{FolderID: "fo1"}))
@@ -497,7 +498,7 @@ func TestResources_ValidationErrorsAreLocal(t *testing.T) {
 		"SendTestBroadcast":         ignore(c.SendTestBroadcast(ctx, "b1", &TestBroadcastRequest{})),
 		"SendBroadcast":             ignore(c.SendBroadcast(ctx, "", nil)),
 		"CancelBroadcast":           ignore(c.CancelBroadcast(ctx, "")),
-		"ListBroadcastRecipients":   ignore(c.ListBroadcastRecipients(ctx, "", nil)),
+		"ListBroadcastRecipients":   ignore(c.ListBroadcastRecipients(ctx, "b1", " ", nil)),
 		"ListBroadcastClickedLinks": ignore(c.ListBroadcastClickedLinks(ctx, "", nil)),
 		"CreateAutomation":          ignore(c.CreateAutomation(ctx, &CreateAutomationRequest{})),
 		"GetAutomation":             ignore(c.GetAutomation(ctx, "")),
@@ -692,5 +693,215 @@ func TestListParams_NilAndEmpty(t *testing.T) {
 		if path != "/topics" {
 			t.Errorf("path = %q, want /topics", path)
 		}
+	}
+}
+
+func captureBody(t *testing.T, call func(c *Client) error) (uri, body string) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		uri = r.URL.RequestURI()
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		respondJSON(w, http.StatusOK, `{"object":"broadcast","id":"b1"}`)
+	}))
+	defer srv.Close()
+	if err := call(newTestClient(t, srv)); err != nil {
+		t.Fatalf("call error: %v", err)
+	}
+	return uri, body
+}
+
+func assertJSONBody(t *testing.T, got, want string) {
+	t.Helper()
+	var g, w any
+	if err := json.Unmarshal([]byte(got), &g); err != nil {
+		t.Fatalf("request body is not JSON: %v (%s)", err, got)
+	}
+	if err := json.Unmarshal([]byte(want), &w); err != nil {
+		t.Fatalf("bad test body: %v", err)
+	}
+	if !reflect.DeepEqual(g, w) {
+		t.Errorf("body = %s, want %s", got, want)
+	}
+}
+
+func TestUpdateBroadcast_SwitchesTemplateDraftToHTML(t *testing.T) {
+	uri, body := captureBody(t, func(c *Client) error {
+		return ignore(c.UpdateBroadcast(context.Background(), "b1", &UpdateBroadcastRequest{
+			TemplateID: Null[string](),
+			HTML:       Value("<p>Hi {{contact.first_name}}</p>"),
+			Text:       Value("Hi"),
+		}))
+	})
+	if uri != "/broadcasts/b1" {
+		t.Errorf("uri = %s", uri)
+	}
+	assertJSONBody(t, body, `{"template_id":null,"html":"<p>Hi {{contact.first_name}}</p>","text":"Hi"}`)
+}
+
+func TestUpdateEmailTemplate_RemovesFromFolder(t *testing.T) {
+	uri, body := captureBody(t, func(c *Client) error {
+		return ignore(c.UpdateEmailTemplate(context.Background(), "welcome", &UpdateEmailTemplateRequest{FolderID: Null[string]()}))
+	})
+	if uri != "/templates/welcome" {
+		t.Errorf("uri = %s", uri)
+	}
+	if body != `{"folder_id":null}` {
+		t.Errorf("body = %s, want only folder_id:null", body)
+	}
+}
+
+func TestUpdateEmailTemplate_ClearsNullableFields(t *testing.T) {
+	_, body := captureBody(t, func(c *Client) error {
+		return ignore(c.UpdateEmailTemplate(context.Background(), "welcome", &UpdateEmailTemplateRequest{
+			Alias: Null[string](), Subject: Null[string](), From: Null[string](), ReplyTo: Null[string](),
+			Text: Null[string](), PreviewText: Null[string](), EditorJSON: Null[any](),
+			HTML: Ptr("<p>Hi</p>"), FolderID: Value("fo1"),
+		}))
+	})
+	assertJSONBody(t, body, `{"alias":null,"subject":null,"from":null,"reply_to":null,"text":null,
+		"preview_text":null,"editor_json":null,"html":"<p>Hi</p>","folder_id":"fo1"}`)
+}
+
+func TestUpdateRequests_OmitUnsetFields(t *testing.T) {
+	for name, req := range map[string]any{
+		"UpdateBroadcastRequest":       &UpdateBroadcastRequest{},
+		"UpdateEmailTemplateRequest":   &UpdateEmailTemplateRequest{},
+		"UpdateContactRequest":         &UpdateContactRequest{},
+		"UpdateContactPropertyRequest": &UpdateContactPropertyRequest{},
+		"UpdateTopicRequest":           &UpdateTopicRequest{},
+		"UpdateSettingsRequest":        &UpdateSettingsRequest{Business: &BusinessUpdate{}, Sending: &SendingUpdate{}, UnsubscribePage: &UnsubscribePageUpdate{}, AutoPause: &AutoPauseUpdate{}},
+	} {
+		got, err := json.Marshal(req)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		want := "{}"
+		if name == "UpdateSettingsRequest" {
+			want = `{"business":{},"sending":{},"unsubscribe_page":{},"auto_pause":{}}`
+		}
+		if string(got) != want {
+			t.Errorf("%s = %s, want %s", name, got, want)
+		}
+	}
+}
+
+func TestUpdateSettings_DoesNotSendLogoAfterGet(t *testing.T) {
+	settings := Settings{UnsubscribePage: UnsubscribePageSettings{LogoURL: Ptr("https://api.paubox.com/u/logos/l1"), Title: Ptr("Bye")}}
+	_, body := captureBody(t, func(c *Client) error {
+		return ignore(c.UpdateSettings(context.Background(), &UpdateSettingsRequest{
+			UnsubscribePage: &UnsubscribePageUpdate{Title: Value(*settings.UnsubscribePage.Title + "!"), Description: Null[string]()},
+		}))
+	})
+	if strings.Contains(body, "logo") {
+		t.Errorf("body = %s, must not carry the read-only logo", body)
+	}
+	assertJSONBody(t, body, `{"unsubscribe_page":{"title":"Bye!","description":null}}`)
+}
+
+func TestNullable_States(t *testing.T) {
+	var unset Nullable[string]
+	if unset.IsSet() || unset.IsNull() {
+		t.Errorf("zero Nullable: IsSet=%v IsNull=%v, want unset", unset.IsSet(), unset.IsNull())
+	}
+	if _, ok := unset.Get(); ok {
+		t.Error("zero Nullable: Get ok = true")
+	}
+	null := Null[string]()
+	if !null.IsSet() || !null.IsNull() {
+		t.Errorf("Null: IsSet=%v IsNull=%v, want set and null", null.IsSet(), null.IsNull())
+	}
+	if b, err := json.Marshal(null); err != nil || string(b) != "null" {
+		t.Errorf("Null marshals to %s, %v", b, err)
+	}
+	v := Value("x")
+	if got, ok := v.Get(); !ok || got != "x" || !v.IsSet() || v.IsNull() {
+		t.Errorf("Value: Get=%q,%v IsSet=%v IsNull=%v", got, ok, v.IsSet(), v.IsNull())
+	}
+	if b, err := json.Marshal(Value(0.0)); err != nil || string(b) != "0" {
+		t.Errorf("Value(0.0) marshals to %s, %v", b, err)
+	}
+	if b, err := json.Marshal(Value("")); err != nil || string(b) != `""` {
+		t.Errorf(`Value("") marshals to %s, %v`, b, err)
+	}
+}
+
+func TestResources_DotPathSegmentsAreRejected(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("dot segment reached the server: %s %s", r.Method, r.URL.RequestURI())
+	}))
+	defer srv.Close()
+	c := newTestClient(t, srv)
+	f := newTestFormsClient(t, srv)
+	ctx := context.Background()
+
+	for _, dot := range []string{".", ".."} {
+		cases := map[string]error{
+			"RemoveContactFromSegment": ignore(c.RemoveContactFromSegment(ctx, "c1", dot)),
+			"UnlinkFormFromSegment":    ignore(c.UnlinkFormFromSegment(ctx, "s1", dot)),
+			"GetContact":               ignore(c.GetContact(ctx, dot)),
+			"DeleteEmailTemplate":      ignore(c.DeleteEmailTemplate(ctx, dot)),
+			"GetReceivedEmail":         ignore(c.GetReceivedEmail(ctx, dot)),
+			"GetScheduledMessage":      ignore(c.GetScheduledMessage(ctx, dot)),
+			"GetForm":                  ignore(f.GetForm(ctx, dot)),
+			"ExportFormSubmissionPDF":  ignore(f.ExportFormSubmissionPDF(ctx, "f1", dot)),
+		}
+		for name, err := range cases {
+			want := "paubox: " + name + ": "
+			if err == nil || !strings.HasPrefix(err.Error(), want) || !strings.Contains(err.Error(), `must not be "`+dot+`"`) {
+				t.Errorf("%s(%q): error = %v, want a local dot-segment error", name, dot, err)
+			}
+		}
+	}
+}
+
+func TestResources_ErrorEnvelopesFromProduction(t *testing.T) {
+	cases := []struct {
+		name     string
+		status   int
+		body     string
+		call     func(ctx context.Context, c *Client) error
+		sentinel error
+		code     string
+		title    string
+		details  string
+	}{
+		{
+			"contacts 403", http.StatusForbidden,
+			`{"statusCode":403,"name":"invalid_api_key","message":"API key is invalid"}`,
+			func(ctx context.Context, c *Client) error { return ignore(c.ListContacts(ctx, nil)) },
+			ErrForbidden, "invalid_api_key", "API key is invalid", "",
+		},
+		{
+			"suppressions 401", http.StatusUnauthorized,
+			`{"errors":[{"code":401,"details":"Access token is missing or does not match endpoint username","title":"Invalid Access Token"}]}`,
+			func(ctx context.Context, c *Client) error { return ignore(c.ListSuppressions(ctx, nil)) },
+			ErrUnauthorized, "401", "Invalid Access Token", "Access token is missing or does not match endpoint username",
+		},
+		{
+			"templates 401", http.StatusUnauthorized,
+			`{"errors":[{"code":401,"details":"Access token is missing or does not match endpoint username","title":"Invalid Access Token"}]}`,
+			func(ctx context.Context, c *Client) error { return ignore(c.ListEmailTemplates(ctx, nil)) },
+			ErrUnauthorized, "401", "Invalid Access Token", "Access token is missing or does not match endpoint username",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				respondJSON(w, tc.status, tc.body)
+			}))
+			defer srv.Close()
+			err := tc.call(context.Background(), newTestClient(t, srv))
+			var apiErr *PauboxError
+			if !errors.As(err, &apiErr) {
+				t.Fatalf("error = %v, want *PauboxError", err)
+			}
+			if apiErr.Code != tc.code || apiErr.Title != tc.title || apiErr.Details != tc.details {
+				t.Errorf("error = %+v, want %q / %q / %q", apiErr, tc.code, tc.title, tc.details)
+			}
+			if !errors.Is(err, tc.sentinel) {
+				t.Errorf("errors.Is(err, %v) = false", tc.sentinel)
+			}
+		})
 	}
 }

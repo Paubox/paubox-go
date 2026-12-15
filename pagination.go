@@ -2,6 +2,7 @@ package paubox
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -37,6 +38,47 @@ type DeletedObject struct {
 	Object  string `json:"object"`
 	ID      string `json:"id"`
 	Deleted bool   `json:"deleted"`
+}
+
+// Nullable is an update field that can be left unset, set to null or set to
+// a value. The zero value is unset and is omitted from the request; use
+// [Null] to clear the field and [Value] to set it.
+type Nullable[T any] map[bool]T
+
+// Value returns a [Nullable] set to v.
+func Value[T any](v T) Nullable[T] {
+	return Nullable[T]{true: v}
+}
+
+// Null returns a [Nullable] that sends null, clearing the field.
+func Null[T any]() Nullable[T] {
+	var zero T
+	return Nullable[T]{false: zero}
+}
+
+// IsSet reports whether n is null or holds a value.
+func (n Nullable[T]) IsSet() bool {
+	return len(n) > 0
+}
+
+// IsNull reports whether n is set to null.
+func (n Nullable[T]) IsNull() bool {
+	_, hasValue := n[true]
+	return n.IsSet() && !hasValue
+}
+
+// Get returns n's value and whether it holds one.
+func (n Nullable[T]) Get() (T, bool) {
+	v, ok := n[true]
+	return v, ok
+}
+
+// MarshalJSON encodes n's value, or null when n holds none.
+func (n Nullable[T]) MarshalJSON() ([]byte, error) {
+	if v, ok := n[true]; ok {
+		return json.Marshal(v)
+	}
+	return []byte("null"), nil
 }
 
 func (p *ListParams) apply(q url.Values) {
@@ -78,6 +120,9 @@ func withQuery(path string, q url.Values) string {
 func pathSegment(method, name, value string) (string, error) {
 	if strings.TrimSpace(value) == "" {
 		return "", fmt.Errorf("paubox: %s: %s must not be empty", method, name)
+	}
+	if value == "." || value == ".." {
+		return "", fmt.Errorf("paubox: %s: %s must not be %q", method, name, value)
 	}
 	return url.PathEscape(value), nil
 }

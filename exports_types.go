@@ -126,17 +126,39 @@ type AutoPauseSettings struct {
 }
 
 // UpdateSettingsRequest is the request for [Client.UpdateSettings]. Only the
-// sections and fields set are sent.
+// sections and fields set are sent; [Null] clears a field.
 type UpdateSettingsRequest struct {
-	Business        *BusinessSettings        `json:"business,omitempty"`
-	Sending         *SendingSettings         `json:"sending,omitempty"`
-	UnsubscribePage *UnsubscribePageSettings `json:"unsubscribe_page,omitempty"`
-	AutoPause       *AutoPauseUpdate         `json:"auto_pause,omitempty"`
+	Business        *BusinessUpdate        `json:"business,omitempty"`
+	Sending         *SendingUpdate         `json:"sending,omitempty"`
+	UnsubscribePage *UnsubscribePageUpdate `json:"unsubscribe_page,omitempty"`
+	AutoPause       *AutoPauseUpdate       `json:"auto_pause,omitempty"`
+}
+
+// BusinessUpdate changes the business settings.
+type BusinessUpdate struct {
+	CompanyName     Nullable[string] `json:"company_name,omitempty"`
+	PhysicalAddress Nullable[string] `json:"physical_address,omitempty"`
+}
+
+// SendingUpdate changes the default sender addresses.
+type SendingUpdate struct {
+	DefaultFrom    Nullable[string] `json:"default_from,omitempty"`
+	DefaultReplyTo Nullable[string] `json:"default_reply_to,omitempty"`
+}
+
+// UnsubscribePageUpdate changes the unsubscribe page's branding. The logo
+// can't be set here.
+type UnsubscribePageUpdate struct {
+	PrimaryColor    Nullable[string] `json:"primary_color,omitempty"`
+	TextColor       Nullable[string] `json:"text_color,omitempty"`
+	BackgroundColor Nullable[string] `json:"background_color,omitempty"`
+	Title           Nullable[string] `json:"title,omitempty"`
+	Description     Nullable[string] `json:"description,omitempty"`
 }
 
 // AutoPauseUpdate changes the auto-pause settings.
 type AutoPauseUpdate struct {
-	Enabled       *bool    `json:"enabled,omitempty"`
-	BounceRate    *float64 `json:"bounce_rate,omitempty"`
-	ComplaintRate *float64 `json:"complaint_rate,omitempty"`
+	Enabled       *bool             `json:"enabled,omitempty"`
+	BounceRate    Nullable[float64] `json:"bounce_rate,omitempty"`
+	ComplaintRate Nullable[float64] `json:"complaint_rate,omitempty"`
 }

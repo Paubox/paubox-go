@@ -126,13 +126,13 @@ func (c *FormsClient) GetForm(ctx context.Context, id string) (*Form, error) {
 	if err := c.requireKey("GetForm"); err != nil {
 		return nil, err
 	}
-	id = strings.TrimSpace(id)
-	if id == "" {
-		return nil, fmt.Errorf("paubox: GetForm: id must not be empty")
+	id, err := pathSegment("GetForm", "id", strings.TrimSpace(id))
+	if err != nil {
+		return nil, err
 	}
 
 	var wire getFormWire
-	if err := c.doJSON(ctx, http.MethodGet, "/api/forms/"+url.PathEscape(id), nil, &wire); err != nil {
+	if err := c.doJSON(ctx, http.MethodGet, "/api/forms/"+id, nil, &wire); err != nil {
 		return nil, err
 	}
 	return &wire.Data, nil
@@ -149,16 +149,16 @@ func (c *FormsClient) UpdateForm(ctx context.Context, id string, req *UpdateForm
 	if err := c.requireKey("UpdateForm"); err != nil {
 		return nil, err
 	}
-	id = strings.TrimSpace(id)
-	if id == "" {
-		return nil, fmt.Errorf("paubox: UpdateForm: id must not be empty")
+	id, err := pathSegment("UpdateForm", "id", strings.TrimSpace(id))
+	if err != nil {
+		return nil, err
 	}
 	if req == nil {
 		return nil, fmt.Errorf("paubox: UpdateForm: request must not be nil")
 	}
 
 	var resp UpdateFormResponse
-	if err := c.doJSON(ctx, http.MethodPut, "/api/forms/"+url.PathEscape(id), req, &resp); err != nil {
+	if err := c.doJSON(ctx, http.MethodPut, "/api/forms/"+id, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil

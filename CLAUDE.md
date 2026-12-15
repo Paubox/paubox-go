@@ -54,11 +54,15 @@ Two clients, two choke-points, one shared retry loop (`client.go:doHTTP()`):
 
 These methods hang off the Email `Client` and go through `do()`/`doJSON()` like every other Email call; the contract is `docs/marketing/openapi/contract/customer.yaml` in `pb_email_api`.
 
-- `pagination.go` — `ListParams`, `List[T]`, `ObjectRef`, `DeletedObject`, query helpers, `pathSegment` (validates and `url.PathEscape`s ids, emails and aliases) and `callJSON[T]`
+- `pagination.go` — `ListParams`, `List[T]`, `ObjectRef`, `DeletedObject`, `Nullable[T]`, query helpers, `pathSegment` (rejects empty, `.` and `..`, then `url.PathEscape`s ids, emails and aliases; also used by the receiving, schedule and Forms path builders) and `callJSON[T]`
 - `contacts.go` (contacts, contact properties, contact imports), `segments.go` (segments, topics), `events.go`, `broadcasts.go`, `automations.go`, `exports.go` (exports, audit log, settings), `email_templates.go` (versioned `/templates` and `/template-folders`; named `*EmailTemplate*` because `ListTemplates` etc. are the legacy `/dynamic_templates`), `suppressions.go` — each with a matching `*_types.go`
 - `resources_test.go` — one table covering method, URI and body for every endpoint, plus error-envelope, validation and decoding tests
 
 Optional request bodies (send, preview, stop) must never pass a typed nil pointer to `doJSON` — it would marshal as `null`.
+
+Update fields customer.yaml marks nullable (`type: [string, "null"]` and the like) are `Nullable[T]` with `omitempty`, never `*T`. `Nullable[T]` is a `map[bool]T`, so its zero value is empty and `omitempty` drops it on every Go version the module supports (`omitzero` needs Go 1.24); `Null[T]()` marshals as `null` and `Value(v)` as `v`. Fields that can't be null stay `*T`. Update section types (`BusinessUpdate`, `UnsubscribePageUpdate`, …) are separate from the read types so read-only fields such as `logo_url` are never sent.
+
+The CI `route-check` job probes every static path prefix the Email client builds (the string after `MethodX, "` or `withQuery("`) with a bogus key and requires a JSON 401 or 403, since an unknown segment under `/v1/email` is an empty 404. Keep new paths in that literal form so the probe finds them.
 
 ### Retry logic
 
@@ -72,7 +76,7 @@ The Email API returns `{"errors":[{"code":int,"title":"...","details":"..."}]}`.
 
 The Forms service envelope is different: `{"message":"..."}` (sometimes an empty body, sometimes plain text on the CSV/PDF export error paths). `parseFormsAPIError()` in `errors.go` tries the `{"message":...}` envelope first (→ `Title`), falls back to the Email `{"errors":[...]}` envelope, and finally to `http.StatusText`. It produces the same `*PauboxError`, so the sentinels work identically for both APIs.
 
-The contacts/segments/broadcasts family (and `/templates`, `/suppressions`) answers `{"statusCode":int,"name":"...","message":"..."}`. `parseAPIError()` tries that envelope after the `{"errors":[...]}` one and maps `name` → `Code`, `message` → `Title`.
+The contacts/segments/broadcasts family answers `{"statusCode":int,"name":"...","message":"..."}`, including a 403 `invalid_api_key` for a bad key. `/templates`, `/template-folders` and `/suppressions` use that format only for non-auth errors: a bad key or an inactive account there is a 401 in the `{"errors":[...]}` format (`"title":"Invalid Access Token"`). `parseAPIError()` tries `{"errors":[...]}` first (→ `Code` from `code`, `Title`, `Details`), then the named envelope (`name` → `Code`, `message` → `Title`), so both formats map onto `*PauboxError`.
 
 ### Dynamic template uploads
 

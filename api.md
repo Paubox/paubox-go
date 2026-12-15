@@ -323,11 +323,12 @@ Contacts, contact properties, imports, segments, topics, events, broadcasts, aut
 
 Conventions shared by every method in this section:
 
-- IDs are UUID strings. Contacts can also be addressed by email, event definitions by name, templates by alias, and suppressions by email.
-- Creates and updates return `*ObjectRef` (`Object`, `ID`). Deletes return `*DeletedObject` (`Object`, `ID`, `Deleted`). Status changes return the new status, and templates, template folders, suppressions, imports, exports and settings return the whole object.
+- IDs are UUID strings. Contacts can also be addressed by email, event definitions by name, templates by alias, and suppressions by email. An id that is empty, `.` or `..` is rejected locally with a `paubox: Method:` error before any request; everything else is percent-escaped as one path segment (a space becomes `%20`).
+- Creates and updates of contacts, contact properties, segments, topics, events, broadcasts and automations return `*ObjectRef` (`Object`, `ID`); `CreateContact` and `CreateSegment` add a field or two. Templates, template folders, suppressions, contact imports and exports return the whole object instead (`*EmailTemplate`, `*TemplateFolder`, `*Suppression`, `*ContactImport`, `*Export`), and `UpdateSettings` returns `*Settings`. Deletes return `*DeletedObject` (`Object`, `ID`, `Deleted`). Status changes return the new status.
+- Update requests send only the fields you set. Fields the API lets you clear are `Nullable[T]`: leave one as its zero value to keep the current value, set it with `paubox.Value(v)`, or send `null` with `paubox.Null[T]()`. Fields that can't be null stay plain pointers set with `paubox.Ptr`.
 - Lists return `*List[T]` (`Object`, `HasMore`, `Data []T`), newest first. Every list method takes paging through `ListParams` (`Limit *int` 1-100, `After`, `Before`). Methods with extra filters take a params struct that embeds `ListParams`. Pass `nil` for the defaults.
 - Request bodies are JSON in snake_case, and timestamps decode to `time.Time` (`*time.Time` when nullable).
-- Errors arrive as `{"statusCode","name","message"}` and decode to `*PauboxError`, with `Code` set to the name (for example `"not_found"`, `"conflict"` or `"validation_error"`) and `Title` set to the message. See [Errors](#errors).
+- Errors decode to `*PauboxError`. Most arrive as `{"statusCode","name","message"}`, with `Code` set to the name (for example `"not_found"`, `"conflict"`, `"validation_error"` or `"invalid_api_key"`) and `Title` set to the message. Authentication failures on `/templates`, `/template-folders` and `/suppressions` (a bad key or an inactive account) instead arrive as a 401 `{"errors":[{"code","title","details"}]}`, with `Code` set to the numeric code, `Title` to the title (`"Invalid Access Token"`) and `Details` to the details. See [Errors](#errors).
 
 ```go
 page := &paubox.ListParams{Limit: paubox.Ptr(100)}
@@ -379,6 +380,7 @@ contact, err := client.GetContact(ctx, "jane@example.com")
 fmt.Println(contact.ID, contact.Properties["plan"].Value)
 
 _, err = client.UpdateContact(ctx, contact.ID, &paubox.UpdateContactRequest{
+    LastName:   paubox.Null[string](),
     Properties: map[string]any{"plan": nil},
 })
 ```
@@ -506,7 +508,7 @@ _, err = client.SendEvent(ctx, &paubox.SendEventRequest{
 | `SendTestBroadcast(ctx, id string, *TestBroadcastRequest) (*TestBroadcastResult, error)` | `POST /broadcasts/{id}/test` |
 | `SendBroadcast(ctx, id string, *SendBroadcastRequest) (*BroadcastStatus, error)` | `POST /broadcasts/{id}/send` |
 | `CancelBroadcast(ctx, id string) (*BroadcastStatus, error)` | `POST /broadcasts/{id}/cancel` |
-| `ListBroadcastRecipients(ctx, id string, *ListBroadcastRecipientsParams) (*List[BroadcastRecipient], error)` | `GET /broadcasts/{id}/recipients` |
+| `ListBroadcastRecipients(ctx, id, recipientType string, *ListBroadcastRecipientsParams) (*List[BroadcastRecipient], error)` | `GET /broadcasts/{id}/recipients?type=` (`recipientType` is required: `sent`, `delivered`, `delivery_delayed`, `opened`, `clicked`, `bounced`, `complained`, `unsubscribed`, `suppressed`, `failed` or `canceled`) |
 | `ListBroadcastClickedLinks(ctx, id string, *ListParams) (*List[ClickedLink], error)` | `GET /broadcasts/{id}/clicked-links` |
 
 Sending is always a three-step flow: create a draft, check the audience, then send. `SendBroadcastRequest.ScheduledAt` takes an RFC 3339 time or `"in <n> minutes|hours|days"`; leave it empty, or pass a nil request, to send now. Metrics params embed `MetricsParams` (`StartDate`, `EndDate`, `Timezone`, `Granularity`, `Metrics`, `Dimensions`).
@@ -524,6 +526,16 @@ status, err := client.SendBroadcast(ctx, draft.ID, &paubox.SendBroadcastRequest{
 })
 metrics, err := client.GetBroadcastMetrics(ctx, &paubox.BroadcastMetricsParams{
     BroadcastIDs: []string{draft.ID},
+})
+bounced, err := client.ListBroadcastRecipients(ctx, draft.ID, "bounced", nil)
+```
+
+A draft holds either inline content or a template, never both. To switch a template-based draft to inline HTML, clear `TemplateID` in the same update:
+
+```go
+_, err = client.UpdateBroadcast(ctx, draft.ID, &paubox.UpdateBroadcastRequest{
+    TemplateID: paubox.Null[string](),
+    HTML:       paubox.Value("<p>Hi {{contact.first_name}}</p>"),
 })
 ```
 
@@ -586,12 +598,15 @@ export, err = client.GetExport(ctx, export.ID)
 
 Sending a broadcast and enabling an automation both need `Business.PhysicalAddress` to be set.
 
+`UpdateSettingsRequest` takes its own section types (`BusinessUpdate`, `SendingUpdate`, `UnsubscribePageUpdate`, `AutoPauseUpdate`), so the read-only `UnsubscribePage.LogoURL` from `GetSettings` is never sent back.
+
 ```go
 _, err := client.UpdateSettings(ctx, &paubox.UpdateSettingsRequest{
-    Business: &paubox.BusinessSettings{
-        CompanyName:     paubox.Ptr("Example Health"),
-        PhysicalAddress: paubox.Ptr("1 Main St, San Francisco, CA 94105"),
+    Business: &paubox.BusinessUpdate{
+        CompanyName:     paubox.Value("Example Health"),
+        PhysicalAddress: paubox.Value("1 Main St, San Francisco, CA 94105"),
     },
+    UnsubscribePage: &paubox.UnsubscribePageUpdate{Description: paubox.Null[string]()},
 })
 ```
 
@@ -628,6 +643,11 @@ tmpl, err := client.CreateEmailTemplate(ctx, &paubox.CreateEmailTemplateRequest{
 tmpl, err = client.PublishEmailTemplate(ctx, "welcome")
 rendered, err := client.RenderEmailTemplate(ctx, "welcome", &paubox.RenderEmailTemplateRequest{
     Variables: map[string]any{"name": "Jane"},
+})
+
+// Take the template out of its folder.
+tmpl, err = client.UpdateEmailTemplate(ctx, "welcome", &paubox.UpdateEmailTemplateRequest{
+    FolderID: paubox.Null[string](),
 })
 ```
 
@@ -1100,7 +1120,7 @@ Return the raw exported file bytes. The bytes may contain PHI — handle and sto
 
 ## Errors
 
-All API errors — from both the Email `Client` and the `FormsClient` — are returned as `*PauboxError`. Use `errors.Is` with sentinels to match by HTTP status, or `errors.As` to access the full detail. The services use different error envelopes on the wire: `{"errors":[…]}` for the original Email endpoints, `{"statusCode","name","message"}` for [contacts, segments, broadcasts and the rest of that section](#contacts-segments-broadcasts-and-automations), and `{"message":"…"}` for Forms. The SDK normalises all of them into the same type.
+All API errors — from both the Email `Client` and the `FormsClient` — are returned as `*PauboxError`. Use `errors.Is` with sentinels to match by HTTP status, or `errors.As` to access the full detail. The services use different error envelopes on the wire: `{"errors":[…]}` for the original Email endpoints, `{"statusCode","name","message"}` for [contacts, segments, broadcasts and the rest of that section](#contacts-segments-broadcasts-and-automations), and `{"message":"…"}` for Forms. `/templates`, `/template-folders` and `/suppressions` use both: `{"statusCode","name","message"}` for most errors, but `{"errors":[…]}` with status 401 when the key is bad or the account is inactive. The SDK normalises all of them into the same type.
 
 ```go
 var apiErr *paubox.PauboxError
@@ -1119,9 +1139,9 @@ if errors.Is(err, paubox.ErrUnauthorized) {
 | Field | Type | Description |
 |---|---|---|
 | `StatusCode` | `int` | HTTP status code. |
-| `Code` | `string` | Application-level error code from the API. For `{"statusCode","name","message"}` errors this is the `name`, e.g. `"not_found"`, `"conflict"` or `"validation_error"`; switch on it rather than on `Title`. |
-| `Title` | `string` | Short error summary (the `message` for `{"statusCode","name","message"}` errors). |
-| `Details` | `string` | Extended error description. |
+| `Code` | `string` | Application-level error code from the API. For `{"statusCode","name","message"}` errors this is the `name`, e.g. `"not_found"`, `"conflict"` or `"validation_error"`; switch on it rather than on `Title`. For `{"errors":[…]}` errors it is the first error's numeric `code` as a string, e.g. `"401"`. |
+| `Title` | `string` | Short error summary: the `message` for `{"statusCode","name","message"}` errors, the first error's `title` for `{"errors":[…]}`. |
+| `Details` | `string` | Extended error description: the first error's `details` for `{"errors":[…]}`; empty for `{"statusCode","name","message"}`. |
 | `RequestID` | `string` | `X-Request-Id` header value. Include when contacting support. |
 | `Raw` | `[]byte` | Unmodified response body for debugging. Never logged by the SDK. |
 

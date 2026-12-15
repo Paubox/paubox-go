@@ -59,19 +59,20 @@ type CreateEmailTemplateRequest struct {
 }
 
 // UpdateEmailTemplateRequest is the request for
-// [Client.UpdateEmailTemplate]. Only the fields set are sent.
+// [Client.UpdateEmailTemplate]. Only the fields set are sent; [Null] clears
+// a nullable field, e.g. FolderID to take the template out of its folder.
 type UpdateEmailTemplateRequest struct {
 	Name        *string            `json:"name,omitempty"`
-	Alias       *string            `json:"alias,omitempty"`
-	Subject     *string            `json:"subject,omitempty"`
-	From        *string            `json:"from,omitempty"`
-	ReplyTo     *string            `json:"reply_to,omitempty"`
+	Alias       Nullable[string]   `json:"alias,omitempty"`
+	Subject     Nullable[string]   `json:"subject,omitempty"`
+	From        Nullable[string]   `json:"from,omitempty"`
+	ReplyTo     Nullable[string]   `json:"reply_to,omitempty"`
 	HTML        *string            `json:"html,omitempty"`
-	Text        *string            `json:"text,omitempty"`
-	PreviewText *string            `json:"preview_text,omitempty"`
-	EditorJSON  any                `json:"editor_json,omitempty"`
+	Text        Nullable[string]   `json:"text,omitempty"`
+	PreviewText Nullable[string]   `json:"preview_text,omitempty"`
+	EditorJSON  Nullable[any]      `json:"editor_json,omitempty"`
 	Variables   []TemplateVariable `json:"variables,omitempty"`
-	FolderID    *string            `json:"folder_id,omitempty"`
+	FolderID    Nullable[string]   `json:"folder_id,omitempty"`
 }
 
 // ListEmailTemplatesParams are the optional query parameters for

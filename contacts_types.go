@@ -63,13 +63,13 @@ type CreateContactResponse struct {
 }
 
 // UpdateContactRequest is the request for [Client.UpdateContact]. Only the
-// fields set are sent. Properties merge: a key set to nil clears it, keys
-// left out keep their value.
+// fields set are sent; [Null] clears a name. Properties merge: a key set to
+// nil clears it, keys left out keep their value.
 type UpdateContactRequest struct {
-	FirstName    *string        `json:"first_name,omitempty"`
-	LastName     *string        `json:"last_name,omitempty"`
-	Unsubscribed *bool          `json:"unsubscribed,omitempty"`
-	Properties   map[string]any `json:"properties,omitempty"`
+	FirstName    Nullable[string] `json:"first_name,omitempty"`
+	LastName     Nullable[string] `json:"last_name,omitempty"`
+	Unsubscribed *bool            `json:"unsubscribed,omitempty"`
+	Properties   map[string]any   `json:"properties,omitempty"`
 }
 
 // DeleteContactResponse is the result of [Client.DeleteContact]. The contact
@@ -179,10 +179,11 @@ type CreateContactPropertyRequest struct {
 }
 
 // UpdateContactPropertyRequest is the request for
-// [Client.UpdateContactProperty].
+// [Client.UpdateContactProperty]. Only the fields set are sent; [Null]
+// clears a field.
 type UpdateContactPropertyRequest struct {
-	Label         *string `json:"label,omitempty"`
-	FallbackValue any     `json:"fallback_value,omitempty"`
+	Label         Nullable[string] `json:"label,omitempty"`
+	FallbackValue Nullable[any]    `json:"fallback_value,omitempty"`
 }
 
 // ContactImport is a contact import and its progress.

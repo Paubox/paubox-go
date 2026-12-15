@@ -107,9 +107,10 @@ type CreateTopicRequest struct {
 	Visibility          string  `json:"visibility,omitempty"`
 }
 
-// UpdateTopicRequest is the request for [Client.UpdateTopic].
+// UpdateTopicRequest is the request for [Client.UpdateTopic]. Only the
+// fields set are sent; [Null] clears Description.
 type UpdateTopicRequest struct {
-	Name        *string `json:"name,omitempty"`
-	Description *string `json:"description,omitempty"`
-	Visibility  *string `json:"visibility,omitempty"`
+	Name        *string          `json:"name,omitempty"`
+	Description Nullable[string] `json:"description,omitempty"`
+	Visibility  *string          `json:"visibility,omitempty"`
 }
