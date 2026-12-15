@@ -1,6 +1,6 @@
 // Package paubox provides Go clients for the Paubox Email and Forms APIs.
 //
-// Paubox delivers HIPAA-compliant transactional email and form collection.
+// Paubox delivers HIPAA-compliant email and form collection.
 // This SDK covers the Email API — sending individual and batch messages,
 // retrieving delivery dispositions, and managing dynamic Handlebars
 // templates — and the Paubox Forms API: creating and managing forms,

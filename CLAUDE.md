@@ -32,7 +32,7 @@ go install golang.org/x/vuln/cmd/govulncheck@latest
 
 ## Architecture
 
-**Module:** `github.com/paubox/paubox-go/v2` — HIPAA-compliant SDK. **No external runtime dependencies** (stdlib only). Scope is the Email API (transactional messages + dynamic templates) **plus Paubox Forms** (forms CRUD, lifecycle, public submission, submission exports). The Paubox Marketing API is intentionally out of scope.
+**Module:** `github.com/paubox/paubox-go/v2` — HIPAA-compliant SDK. **No external runtime dependencies** (stdlib only). Scope is the Email API (messages + dynamic templates) **plus Paubox Forms** (forms CRUD, lifecycle, public submission, submission exports). Since 2026-12-15 Marketing (contacts, segments, broadcasts and the rest) is part of the Email API under `https://api.paubox.com/v1/email`, authenticated with Email API keys; this SDK does not cover those resources yet, and adding them is a normal feature change.
 
 Two clients, two choke-points, one shared retry loop (`client.go:doHTTP()`):
 
@@ -116,4 +116,4 @@ All tests use `httptest.NewServer`/`httptest.NewTLSServer` — no live API calls
 3. Run the full suite clean.
 4. `git tag -s vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`
 
-Never bump the major version, add external runtime deps, add Marketing API endpoints, or change the `Authorization` header format without explicit human approval.
+Never bump the major version, add external runtime deps, or change the `Authorization` header format without explicit human approval.

@@ -528,10 +528,12 @@ Creates a new form and returns its UUID. `POST /api/forms`
 | `Recipient` | `string` | | Comma-separated notification recipient emails. |
 | `Signable` | `bool` | | Enable signature support. |
 | `SignatureConfirmationLabel` | `string` | | Label for the signature confirmation checkbox. |
-| `SubscriptionListID` | `string` | | Linked marketing subscription list. |
+| `SubscriptionListID` | `string` | | Legacy Paubox Marketing subscription list to link (see below). |
 | `Type` | `string` | | Form type (e.g. `"marketing_form"`). |
 | `Active` | `bool` | | Whether the form accepts submissions. |
 | `SubmissionCount` | `int` | | Seeds the submission counter. |
+
+`SubscriptionListID` links a form to a legacy Paubox Marketing subscription list. The Forms service still honours it for forms already linked that way, but new forms should be linked to a Marketing segment in the Email API with `POST https://api.paubox.com/v1/email/segments/{segment_id}/forms` (body `{"form_id": "..."}`).
 
 **`CreateFormResponse`**
 
@@ -569,7 +571,7 @@ Applies a partial update. PATCH-style semantics: nil pointer fields (and a nil `
 | `VanityURL` | `*string` | New vanity URL slug. |
 | `Recipient` | `*string` | New comma-separated notification recipient list. |
 | `Active` | `*bool` | Toggle whether the form accepts submissions. |
-| `SubscriptionListID` | `*string` | New linked subscription list. |
+| `SubscriptionListID` | `*string` | New linked legacy Paubox Marketing subscription list. |
 
 **`UpdateFormResponse`**
 
@@ -751,7 +753,7 @@ Return the raw exported file bytes. The bytes may contain PHI — handle and sto
 | `SignatureConfirmationLabel` | `*string` | Signature confirmation checkbox label, when configured. |
 | `SubmissionCount` | `int` | Number of submissions received. |
 | `Type` | `*string` | Form type (e.g. `"marketing_form"`), when set. |
-| `SubscriptionListID` | `*string` | Linked marketing subscription list, when set. |
+| `SubscriptionListID` | `*string` | Linked legacy Paubox Marketing subscription list, when set. |
 | `Deleted` | `bool` | Whether the form is soft-deleted. |
 | `Archived` | `bool` | Whether the form is archived. |
 

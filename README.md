@@ -1,6 +1,6 @@
 # paubox-go
 
-The official Go SDK for the [Paubox](https://www.paubox.com) Email and Forms APIs — HIPAA-compliant transactional email and form collection for healthcare developers.
+The official Go SDK for the [Paubox](https://www.paubox.com) Email and Forms APIs — HIPAA-compliant email and form collection for healthcare developers.
 
 [![CI](https://github.com/paubox/paubox-go/actions/workflows/ci.yml/badge.svg)](https://github.com/paubox/paubox-go/actions/workflows/ci.yml)
 [![Go Reference](https://pkg.go.dev/badge/github.com/paubox/paubox-go/v2.svg)](https://pkg.go.dev/github.com/paubox/paubox-go/v2)
